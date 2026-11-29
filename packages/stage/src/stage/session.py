@@ -356,20 +356,30 @@ class Session:
             self._reset()
 
     def remove(self, entry_id: str) -> None:
+        """Removing the first entry in setup stops its excerpt and sets up the
+        next one with the default settings.
+        """
         with self._lock:
             if self._state == "playing" and entry_id == self._entry_id:
                 raise SessionError(
                     "entry_playing", "the song playing cannot be removed; stop it"
                 )
             first = self._playlist.first()
-            if first is not None and entry_id == first.id:
+            removes_first = first is not None and entry_id == first.id
+            if removes_first:
                 self._stop_excerpt()
             if not self._playlist.remove(entry_id):
                 raise SessionError("unknown_entry", f"no entry {entry_id}")
+            if removes_first and self._state == "setup":
+                self._set(muted=DEFAULT_MUTED, key=0)
 
     def move(self, entry_id: str, by: int) -> None:
-        """Shift an entry one place up (-1) or down (1) behind the session's own
-        entry, which never moves. A move past either end changes nothing.
+        """Shift an entry one place up (-1) or down (1). A move past either end
+        changes nothing.
+
+        In setup every entry moves, and a move that changes the first entry
+        stops its excerpt and sets up the new first with the default settings.
+        In playing and results the session's own entry never moves.
         """
         # bool is an int, and True == 1.
         if type(by) is not int or by not in (-1, 1):
@@ -377,12 +387,14 @@ class Session:
         with self._lock:
             if self._playlist.get(entry_id) is None:
                 raise SessionError("unknown_entry", f"no entry {entry_id}")
-            own = self.view().entry_id
-            if entry_id == own:
+            if self._state == "setup":
+                self._move_in_setup(entry_id, by)
+                return
+            if entry_id == self._entry_id:
                 raise SessionError(
                     "entry_current", "the entry of the session cannot move"
                 )
-            self._playlist.move(entry_id, by, fixed=own)
+            self._playlist.move(entry_id, by, fixed=self._entry_id)
 
     def poll(self) -> None:
         """Read the position once; moves to the results when the song ended,
@@ -493,6 +505,22 @@ class Session:
             detail=None,
         )
         return True
+
+    def _move_in_setup(self, entry_id: str, by: int) -> None:
+        """A REAPER error stopping the excerpt refuses the move. The caller
+        holds _lock.
+        """
+        ids = [entry.id for entry in self._playlist.entries()]
+        here = ids.index(entry_id)
+        there = here + by
+        if not 0 <= there < len(ids):
+            return
+        changes_first = 0 in (here, there)
+        if changes_first:
+            self._stop_excerpt()
+        self._playlist.move(entry_id, by)
+        if changes_first:
+            self._set(muted=DEFAULT_MUTED, key=0)
 
     def _stop_excerpt(self) -> None:
         """Stop the excerpt, if one plays. It ends even when REAPER does not

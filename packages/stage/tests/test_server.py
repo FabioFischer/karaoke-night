@@ -203,9 +203,24 @@ def test_move_answers_the_state_with_the_new_order(stage) -> None:
     assert response.json()["session"]["entry_id"] == first["id"]
 
 
+def test_the_first_entry_moves_in_the_setup(stage) -> None:
+    first = stage.add(FIRST)
+    second = stage.add(SECOND)
+
+    response = stage.client.post(f"/api/playlist/{first['id']}/move", json={"by": 1})
+
+    assert response.status_code == 200
+    assert [entry["id"] for entry in response.json()["playlist"]] == [
+        second["id"],
+        first["id"],
+    ]
+    assert response.json()["session"]["entry_id"] == second["id"]
+
+
 def test_move_refusals(stage) -> None:
     first = stage.add(FIRST)
     second = stage.add(SECOND)
+    stage.client.post("/api/session/start")
 
     current = stage.client.post(f"/api/playlist/{first['id']}/move", json={"by": 1})
     unknown = stage.client.post("/api/playlist/unknown/move", json={"by": 1})

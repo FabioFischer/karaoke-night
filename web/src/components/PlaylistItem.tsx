@@ -7,7 +7,7 @@ import { ErrorNote } from './ErrorNote'
 
 interface Props {
   entry: Entry
-  /** Null for an entry that never moves: the song of the session. */
+  /** Null for an entry that cannot move: the song of the session, once it plays. */
   moves: MoveOptions | null
 }
 

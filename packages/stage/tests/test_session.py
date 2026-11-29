@@ -902,14 +902,64 @@ def test_move_shifts_an_entry_one_place(session, playlist) -> None:
     assert ids(playlist) == [first.id, second.id, third.id]
 
 
-def test_the_first_entry_never_moves_in_setup(session, playlist) -> None:
+def test_every_entry_moves_in_setup(session, playlist) -> None:
     first, second, third = (playlist.add(library_song(FIRST)) for _ in range(3))
 
-    refused(lambda: session.move(first.id, 1), "entry_current")
-    refused(lambda: session.move(first.id, -1), "entry_current")
-    session.move(second.id, -1)
-
+    session.move(first.id, 1)
+    assert ids(playlist) == [second.id, first.id, third.id]
+    session.move(first.id, -1)
     assert ids(playlist) == [first.id, second.id, third.id]
+    session.move(second.id, -1)
+    assert ids(playlist) == [second.id, first.id, third.id]
+    assert session.view().entry_id == second.id
+
+
+def test_moving_the_first_entry_up_in_setup_changes_nothing(session, playlist) -> None:
+    first, second = (playlist.add(library_song(FIRST)) for _ in range(2))
+
+    session.move(first.id, -1)
+
+    assert ids(playlist) == [first.id, second.id]
+
+
+@pytest.mark.parametrize("moved, by", [(0, 1), (1, -1)])
+def test_a_move_that_changes_the_first_entry_resets_the_settings(
+    session, playlist, player, moved, by
+) -> None:
+    entries = [playlist.add(library_song(FIRST)) for _ in range(3)]
+    session.configure(["drums"], 3)
+
+    session.move(entries[moved].id, by)
+
+    view = session.view()
+    assert (view.entry_id, view.muted, view.key) == (entries[1].id, ("lead",), 0)
+    assert player.calls == []
+
+
+@pytest.mark.parametrize("moved, by", [(0, -1), (1, 1), (2, -1), (2, 1)])
+def test_a_move_that_keeps_the_first_entry_keeps_the_settings(
+    session, playlist, moved, by
+) -> None:
+    entries = [playlist.add(library_song(FIRST)) for _ in range(3)]
+    session.configure(["drums"], 3)
+
+    session.move(entries[moved].id, by)
+
+    view = session.view()
+    assert (view.entry_id, view.muted, view.key) == (entries[0].id, ("drums",), 3)
+
+
+def test_moves_after_the_setup_keep_the_settings(session, playlist) -> None:
+    played, second, third = (playlist.add(library_song(FIRST)) for _ in range(3))
+    session.configure(["drums"], 3)
+    session.start()
+    session.stop()
+
+    session.move(third.id, -1)
+
+    assert ids(playlist) == [played.id, third.id, second.id]
+    view = session.view()
+    assert (view.muted, view.key) == (("drums",), 3)
 
 
 @pytest.mark.parametrize("finished", [False, True])
@@ -1362,6 +1412,104 @@ def test_removing_the_song_of_an_excerpt_stops_it_first(
     assert player.calls == [("stop",)]
     view = session.view()
     assert (view.state, view.entry_id, view.previewing) == ("setup", None, False)
+
+
+def test_moving_another_song_ahead_of_the_excerpt_stops_it_first(
+    session, playlist, excerpt, player
+) -> None:
+    other = playlist.add(library_song(SECOND))
+    session.preview()
+    session.configure(["drums"], 3)
+    player.calls.clear()
+
+    session.move(other.id, -1)
+
+    assert player.calls == [("stop",)]
+    assert ids(playlist) == [other.id, excerpt.id]
+    view = session.view()
+    assert (view.entry_id, view.previewing, view.muted, view.key) == (
+        other.id,
+        False,
+        ("lead",),
+        0,
+    )
+
+
+def test_a_move_behind_the_excerpt_leaves_it_playing(
+    session, playlist, excerpt, player
+) -> None:
+    second, third = (playlist.add(library_song(SECOND)) for _ in range(2))
+    session.preview()
+    session.configure(["drums"], 3)
+    player.calls.clear()
+
+    session.move(third.id, -1)
+
+    assert player.calls == []
+    assert ids(playlist) == [excerpt.id, third.id, second.id]
+    view = session.view()
+    assert (view.previewing, view.muted, view.key) == (True, ("drums",), 3)
+
+
+def test_a_reaper_error_stopping_the_excerpt_refuses_the_move(
+    session, playlist, excerpt, player
+) -> None:
+    other = playlist.add(library_song(SECOND))
+    session.preview()
+    session.configure(["drums"], 3)
+    player.failures["stop"] = ReaperUnreachable("could not reach REAPER")
+
+    refused(lambda: session.move(excerpt.id, 1), "reaper_unreachable")
+
+    assert ids(playlist) == [excerpt.id, other.id]
+    view = session.view()
+    assert (view.previewing, view.error, view.muted, view.key) == (
+        False,
+        "reaper_unreachable",
+        ("drums",),
+        3,
+    )
+    session.move(excerpt.id, 1)
+    assert ids(playlist) == [other.id, excerpt.id]
+
+
+def test_removing_the_first_entry_in_setup_resets_the_settings(
+    session, playlist
+) -> None:
+    first = playlist.add(library_song(FIRST))
+    following = playlist.add(library_song(SECOND))
+    session.configure(["drums"], 3)
+
+    session.remove(first.id)
+
+    view = session.view()
+    assert (view.entry_id, view.muted, view.key) == (following.id, ("lead",), 0)
+
+
+def test_removing_another_entry_in_setup_keeps_the_settings(session, playlist) -> None:
+    first = playlist.add(library_song(FIRST))
+    other = playlist.add(library_song(SECOND))
+    session.configure(["drums"], 3)
+
+    session.remove(other.id)
+
+    view = session.view()
+    assert (view.entry_id, view.muted, view.key) == (first.id, ("drums",), 3)
+
+
+def test_removing_the_song_played_in_the_results_keeps_the_settings(
+    session, playlist
+) -> None:
+    played = playlist.add(library_song(FIRST))
+    playlist.add(library_song(SECOND))
+    session.configure(["drums"], 3)
+    session.start()
+    session.stop()
+
+    session.remove(played.id)
+
+    view = session.view()
+    assert (view.state, view.muted, view.key) == ("results", ("drums",), 3)
 
 
 def test_a_reaper_error_on_preview_stays_in_setup_without_an_excerpt(

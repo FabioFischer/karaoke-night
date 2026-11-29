@@ -32,11 +32,15 @@ export interface MoveOptions {
 }
 
 /**
- * Only the entries behind the song of the session move, one place at a time,
- * never past it and never past the end (docs/PLAN.md section 5.8, Reordering).
+ * Entries move one place at a time, never past the end. In the setup nothing
+ * plays, so every entry moves; afterwards only the entries behind the song of
+ * the session move, never past it (docs/PLAN.md section 5.8, Reordering).
  */
 export function moveOptions(state: PlaylistView, entryId: string): MoveOptions | null {
-  const current = state.playlist.findIndex((entry) => entry.id === state.session.entry_id)
+  const current =
+    state.session.state === 'setup'
+      ? -1
+      : state.playlist.findIndex((entry) => entry.id === state.session.entry_id)
   const index = state.playlist.findIndex((entry) => entry.id === entryId)
   if (index === -1 || index <= current) return null
   return { up: index > current + 1, down: index < state.playlist.length - 1 }

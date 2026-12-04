@@ -34,8 +34,8 @@ class Result:
 
     song_id, lyrics and added_at, from the manifest, are set when the song is
     in the library. A result not in the library gets its lyrics status from
-    LRCLIB apart (stage.lyrics_check). added_at is written as the manifest
-    writes its dates, YYYY-MM-DDTHH:MM:SSZ.
+    LRCLIB apart (stage.lyrics_check). added_at is Manifest.added_date,
+    written as the manifest writes its dates, YYYY-MM-DDTHH:MM:SSZ.
     """
 
     title: str
@@ -164,14 +164,8 @@ def from_library(song_id: str, song: lib.Song) -> Result:
         duration_s=manifest.duration_s,
         song_id=song_id,
         lyrics=_lyrics_status(manifest),
-        added_at=_added_at(manifest),
+        added_at=manifest.added_date().strftime("%Y-%m-%dT%H:%M:%SZ"),
     )
-
-
-def _added_at(manifest: Manifest) -> str:
-    """created_at stands in for a package processed before added_at existed."""
-    added = manifest.added_at or manifest.created_at
-    return added.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _lyrics_status(manifest: Manifest) -> LyricsStatus:

@@ -17,6 +17,7 @@ from studio.package import sha256_file, song_id, write_package
 from studio.separation import MODELS, STEMS
 
 OLD = datetime(2026, 11, 4, 20, 0, tzinfo=UTC)
+OLD_DAY = datetime(2026, 11, 4, tzinfo=UTC)
 SECONDS = 0.5
 BUSY = "a file of the song is open; it stays as it is"
 
@@ -138,7 +139,7 @@ def test_every_package_of_an_older_version_is_analyzed(
     changed = {"pipeline_version", "melody", "created_at", "added_at"}
     assert manifest.model_dump(exclude=changed) == old.model_dump(exclude=changed)
     assert old.added_at is None
-    assert manifest.added_at == OLD
+    assert manifest.added_at == OLD_DAY
     assert manifest.lyrics.offset_ms == 250
     for name in ("track_pitch", "extract_notes"):
         calls = [c for c in fake_tools.analysis.calls if c[0] == name]
@@ -167,7 +168,7 @@ def test_a_second_analyze_keeps_the_date_the_first_one_filled_in(
 
     assert run(tools, library, folder.name) == 0
 
-    assert Manifest.load(folder / "manifest.json").added_at == OLD
+    assert Manifest.load(folder / "manifest.json").added_at == OLD_DAY
 
 
 def test_ids_given_are_analyzed_whatever_their_version(

@@ -141,11 +141,12 @@ def upgrade_package(package: Package, analyze: Callable[[dict], dict]) -> None:
 
     The new version is built next to it from a copy of its stems and lyrics,
     with a manifest that changes only pipeline_version, melody and created_at,
-    and added_at when it was missing: the old created_at, so the order by date
-    added survives this and every later analyze. The old folder then moves to a trash name, the new one takes its place and
-    the trash is removed. Busy when the old folder cannot move; if the new one
-    cannot take its place, the old one is put back, and both stay when that
-    fails too.
+    and added_at when it was missing: the UTC day of the old created_at, the
+    date the Stage sorts such a package by, so this and every later analyze
+    keep the order. The old folder then moves to a trash name, the new one
+    takes its place and the trash is removed. Busy when the old folder cannot
+    move; if the new one cannot take its place, the old one is put back, and
+    both stay when that fails too.
     """
     folder, old = package.folder, package.manifest
     temp = _build_folder(folder.parent, folder.name)
@@ -166,7 +167,7 @@ def upgrade_package(package: Package, analyze: Callable[[dict], dict]) -> None:
             "pipeline_version": PIPELINE_VERSION,
             "melody": melody,
             "created_at": datetime.now(UTC),
-            "added_at": old.added_at or old.created_at,
+            "added_at": old.added_date(),
         }
         Manifest.model_validate(old.model_dump() | changes).write(
             temp / "manifest.json"

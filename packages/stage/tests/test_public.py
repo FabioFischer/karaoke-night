@@ -85,8 +85,8 @@ def song_json(song_id: str, title: str, duration_s: float, lyrics: str) -> dict:
         "thumbnail_url": None,
         "song_id": song_id,
         "lyrics": lyrics,
-        # The placeholder packages hold only created_at, which stands in for it.
-        "added_at": "2026-11-04T20:00:00Z",
+        # The placeholder packages hold only created_at: its UTC day stands in.
+        "added_at": "2026-11-04T00:00:00Z",
     }
 
 

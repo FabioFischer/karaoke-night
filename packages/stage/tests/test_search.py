@@ -118,7 +118,7 @@ def test_a_library_match_is_a_ready_result_with_what_its_manifest_holds(
             thumbnail_url=None,
             song_id=FIRST,
             lyrics="none",
-            added_at="2026-11-04T20:00:00Z",
+            added_at="2026-11-04T00:00:00Z",
         )
     ]
 
@@ -162,14 +162,16 @@ def test_a_library_result_carries_the_date_it_was_added(local_library) -> None:
     assert result.added_at == "2026-10-01T18:30:00Z"
 
 
-def test_a_library_result_without_added_at_takes_created_at(local_library) -> None:
+def test_a_library_result_without_added_at_takes_the_day_of_created_at(
+    local_library,
+) -> None:
     local_library.add(
         FIRST, "First Song", "First Artist", created_at="2026-11-28T21:00:00+00:00"
     )
 
     (result,) = search.library_results(local_library.path)
 
-    assert result.added_at == "2026-11-28T21:00:00Z"
+    assert result.added_at == "2026-11-28T00:00:00Z"
 
 
 def test_an_online_result_carries_no_date(local_library) -> None:
@@ -254,7 +256,7 @@ def test_library_matches_come_before_youtube_music_results(local_library) -> Non
             duration_s=245.3,
             song_id=FIRST,
             lyrics="none",
-            added_at="2026-11-04T20:00:00Z",
+            added_at="2026-11-04T00:00:00Z",
         ),
         Result(
             title="First Song",

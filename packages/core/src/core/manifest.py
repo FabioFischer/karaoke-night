@@ -107,6 +107,16 @@ class Manifest(_Model):
     def load(cls, path: Path) -> Self:
         return cls.model_validate_json(path.read_bytes())
 
+    def added_date(self) -> datetime:
+        """added_at, or for a package without it the UTC day of created_at.
+
+        Only the day: one analyze run gives a whole batch created_at seconds
+        apart in folder order, which would pass for an order of adding.
+        """
+        if self.added_at is not None:
+            return self.added_at
+        return self.created_at.replace(hour=0, minute=0, second=0)
+
     def write(self, path: Path) -> None:
         """Write in the format the S2 spike wrote: indent 2, trailing newline, utf-8, LF."""
         data = self.model_dump(mode="json", by_alias=True, exclude_none=True)

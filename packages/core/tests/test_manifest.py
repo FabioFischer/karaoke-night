@@ -194,6 +194,25 @@ def test_added_at_is_stored_in_utc_with_whole_seconds(tmp_path: Path) -> None:
     assert Manifest.load(out) == manifest
 
 
+def test_the_date_added_is_added_at_to_the_second() -> None:
+    data = manifest_data()
+    data["added_at"] = "2026-10-01T18:30:15Z"
+
+    added = Manifest.model_validate(data).added_date()
+
+    assert added == datetime(2026, 10, 1, 18, 30, 15, tzinfo=UTC)
+
+
+def test_without_added_at_the_date_added_is_the_utc_day_of_created_at() -> None:
+    data = manifest_data()
+    # 02:30 UTC of the 29th, though still the 28th where it was written.
+    data["created_at"] = "2026-11-28T23:30:00-03:00"
+
+    added = Manifest.model_validate(data).added_date()
+
+    assert added == datetime(2026, 11, 29, tzinfo=UTC)
+
+
 @pytest.mark.parametrize(
     "added_at",
     ["2026-11-04T20:00:00", datetime(2026, 11, 4, 20, 0, 0), "not a date"],

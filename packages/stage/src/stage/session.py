@@ -281,7 +281,8 @@ class Session:
         with self._lock:
             self._require("playing")
             self._generation += 1
-            # A stop during the count means the song never plays.
+            # Keeps _play_at_s None outside playing; the generation bump above
+            # is what ends the count's follower.
             self._play_at_s = None
             try:
                 self._player.stop()

@@ -922,11 +922,33 @@ def test_a_lyrics_request_taken_10_s_after_it_was_sent_waits_for_nothing(
     songs = [lookup_fields("Known"), lookup_fields("New")]
     reader.send({"id": "r2", "op": "lyrics", "songs": songs, "at_ms": at_ms})
 
+    # The fake clock never moves a real wait on, which would take 10 s.
+    started = time.monotonic()
     reader.reader.cycle()
     reader.reader.close()
 
+    assert time.monotonic() - started < 1.0
     assert reader.answer("r2") == {"ok": True, "statuses": ["plain", "unknown"]}
     assert reader.lrclib.asked == ["Known"]
+
+
+def test_a_lyrics_request_of_10_songs_is_answered(reader) -> None:
+    songs = [lookup_fields(f"Song {number}") for number in range(10)]
+    reader.send({"id": "r1", "op": "lyrics", "songs": songs})
+
+    reader.run()
+
+    assert reader.answer("r1") == {"ok": True, "statuses": ["none"] * 10}
+
+
+def test_a_lyrics_request_of_more_than_10_songs_is_invalid(reader) -> None:
+    songs = [lookup_fields(f"Song {number}") for number in range(11)]
+    reader.send({"id": "r1", "op": "lyrics", "songs": songs})
+
+    reader.run()
+
+    assert reader.answer("r1") == {"ok": False, "error": "invalid_request"}
+    assert reader.lrclib.asked == []
 
 
 @pytest.mark.parametrize(

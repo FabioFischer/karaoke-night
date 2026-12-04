@@ -1,5 +1,6 @@
 import logging
 import shutil
+import time
 from pathlib import Path
 
 import pytest
@@ -597,6 +598,43 @@ def test_a_result_without_album_or_duration_has_a_status_too(stage) -> None:
         "/api/get",
         {"track_name": "New Song", "artist_name": "Artist Name"},
     )
+
+
+def test_a_lyrics_status_whose_time_is_up_is_unknown_and_asks_nothing(
+    stage,
+) -> None:
+    started = time.monotonic()
+    response = stage.client.get(
+        "/api/lyrics/status",
+        params={"title": "New Song", "artist": "Artist Name", "within_s": 0},
+    )
+
+    assert time.monotonic() - started < 1.0
+    assert response.json() == {"status": "unknown"}
+    assert stage.lrclib.asked == []
+
+
+@pytest.mark.parametrize(
+    ("within_s", "waited_s"), [(4.5, 4.5), (60, 10.0), (None, 10.0)]
+)
+def test_a_lyrics_status_waits_what_the_tv_has_left_at_most_10_s(
+    stage, monkeypatch, within_s, waited_s
+) -> None:
+    asked = []
+    ask = stage.checker.ask
+
+    def recorded(queries, seconds):
+        asked.append(seconds)
+        return ask(queries, seconds)
+
+    monkeypatch.setattr(stage.checker, "ask", recorded)
+    params = {"title": "New Song", "artist": "Artist Name"}
+    if within_s is not None:
+        params["within_s"] = within_s
+
+    stage.client.get("/api/lyrics/status", params=params)
+
+    assert asked == [waited_s]
 
 
 def test_a_lyrics_status_without_a_title_is_an_invalid_request(stage) -> None:

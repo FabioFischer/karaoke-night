@@ -55,6 +55,9 @@ SEARCH_WORKERS = 2
 # hold neither the reader nor a search. The reader itself queues the lookups,
 # in the order it takes the requests.
 LYRICS_WORKERS = 4
+# The most songs a lyrics request may ask for: a search has 10 online results.
+# Also in web/api/public/requests/index.ts.
+MAX_LYRICS_SONGS = 10
 # How much of a request that cannot be read goes into the log.
 LOGGED_CHARS = 200
 
@@ -447,7 +450,7 @@ class RequestReader:
 
 def _lyrics_queries(songs: object) -> list[LyricsQuery] | None:
     """The lookups of a lyrics request, or None when it cannot be read."""
-    if not isinstance(songs, list):
+    if not isinstance(songs, list) or len(songs) > MAX_LYRICS_SONGS:
         return None
     try:
         return [LyricsRequest.model_validate(song).query() for song in songs]

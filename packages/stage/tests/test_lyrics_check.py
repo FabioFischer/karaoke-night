@@ -1,5 +1,6 @@
 import io
 import logging
+import time
 import urllib.request
 
 import pytest
@@ -64,6 +65,15 @@ def checker_of(lrclib: FakeLrclib, clock: Clock, jitter: float = 0.0) -> LyricsC
 def run(checker: LyricsChecker) -> None:
     while checker.step():
         pass
+
+
+def at_once(ticket) -> list[str]:
+    """The statuses, known before any wait: the fake clock never moves a real
+    wait on, which takes the ceiling's seconds."""
+    started = time.monotonic()
+    statuses = ticket.wait()
+    assert time.monotonic() - started < 1.0
+    return statuses
 
 
 def test_each_status_of_lrclib_becomes_a_badge_status(clock) -> None:
@@ -250,11 +260,27 @@ def test_during_a_pause_a_badge_it_would_outlast_is_unknown_at_once(clock) -> No
 
     asked = checker.ask([query("C")], CEILING_S)
 
-    assert waiting.wait() == ["unknown"]
-    assert asked.wait() == ["unknown"]
+    assert at_once(waiting) == ["unknown"]
+    assert at_once(asked) == ["unknown"]
     clock.now += 30
     run(checker)
     assert lrclib.tracks() == ["A"]
+
+
+@pytest.mark.parametrize("within_s", [0.0, -3.0])
+def test_a_badge_whose_time_is_up_is_unknown_at_once_and_asks_nothing(
+    clock, within_s
+) -> None:
+    lrclib = FakeLrclib({"Known": PLAIN})
+    checker = checker_of(lrclib, clock)
+    checker.ask([query("Known")], CEILING_S)
+    run(checker)
+
+    ticket = checker.ask([query("Known"), query("New")], within_s)
+
+    assert at_once(ticket) == ["plain", "unknown"]
+    assert checker.step() is False
+    assert lrclib.tracks() == ["Known"]
 
 
 def test_a_429_without_a_readable_retry_after_pauses_60_s(clock) -> None:

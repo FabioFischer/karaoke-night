@@ -33,7 +33,10 @@ Status = Literal["synced", "plain", "none", "unknown"]
 
 # The longest a badge waits from its request.
 CEILING_S = 10.0
-# Per LRCLIB request: the Studio's 15 s would outlast the ceiling.
+# urllib's timeout, which bounds each socket operation, not a whole request:
+# a reply that trickles in never ends it, and the name lookup has none. The
+# badge's ceiling is what bounds the wait; this only frees the worker sooner
+# than the Studio's 15 s would.
 LOOKUP_TIMEOUT_S = 3.0
 # A 429 without a Retry-After in seconds pauses the lookups this long.
 DEFAULT_RETRY_AFTER_S = 60.0

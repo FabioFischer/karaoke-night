@@ -69,6 +69,12 @@ class LyricsRequest(BaseModel):
         return LyricsQuery(self.title, self.artist, self.album, self.duration_s)
 
 
+class LyricsStatusRequest(LyricsRequest):
+    """within_s is what the TV has left of the 10 s it gives its badges."""
+
+    within_s: float = CEILING_S
+
+
 class Settings(BaseModel):
     muted: list[str]
     key: int
@@ -194,9 +200,14 @@ def create_app(
         return {"songs": [asdict(result) for result in library_results(library)]}
 
     @app.get("/api/lyrics/status")
-    def lyrics_status(request: Annotated[LyricsRequest, Query()]) -> dict:
-        """Whether a result not in the library has lyrics: blocks up to CEILING_S."""
-        (status,) = lyrics.ask([request.query()], CEILING_S).wait()
+    def lyrics_status(request: Annotated[LyricsStatusRequest, Query()]) -> dict:
+        """Whether a result not in the library has lyrics.
+
+        Blocks up to within_s, never past CEILING_S; with no time left the
+        status is unknown at once.
+        """
+        within_s = min(CEILING_S, request.within_s)
+        (status,) = lyrics.ask([request.query()], within_s).wait()
         return {"status": status}
 
     @app.get("/api/library/{song_id}/lyrics")

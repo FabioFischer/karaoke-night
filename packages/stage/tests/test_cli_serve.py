@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from stage import cli
+from stage.lyrics_check import LyricsChecker
 
 SONG = "song-title--artist-name--a1b2c3"
 
@@ -211,3 +212,17 @@ def test_serve_with_a_store_publishes_and_clears_the_requests(
     assert [song["song_id"] for song in songs] == [SONG]
     assert "karaoke:requests" not in store.lists
     assert "no public store" not in capsys.readouterr().err
+
+
+def test_serve_answers_the_lyrics_status_of_a_result(
+    server, monkeypatch, tmp_path: Path
+) -> None:
+    checker = LyricsChecker(lambda path, params: (200, {"plainLyrics": "Line"}))
+    monkeypatch.setattr(cli, "lrclib_checker", lambda: checker)
+    server.use = lambda client: client.get(
+        "/api/lyrics/status", params={"title": "Song Title", "artist": "Artist Name"}
+    ).json()
+
+    assert cli.main(["serve", "--library", str(tmp_path)]) == 0
+
+    assert server.result == {"status": "plain"}

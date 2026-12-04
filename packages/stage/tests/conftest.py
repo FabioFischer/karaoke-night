@@ -144,7 +144,9 @@ class LocalLibrary:
         video_id: str = "XXXXXXXXXXX",
         source: dict | None = None,
         duration_s: float = 245.3,
+        lyrics: dict | None = None,
     ) -> str:
+        """lyrics is the manifest's lyrics field; its file is not written."""
         package = self.path / song_id
         package.mkdir(parents=True)
         manifest = {
@@ -160,6 +162,8 @@ class LocalLibrary:
             "models": {"vocals": "a", "karaoke": "b", "instrumental": "c"},
             "created_at": CREATED_AT,
         }
+        if lyrics is not None:
+            manifest["lyrics"] = lyrics
         (package / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
         return song_id
 

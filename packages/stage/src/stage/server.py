@@ -10,9 +10,10 @@ client routes such as /karaoke/stage.
 from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
+from typing import Annotated
 
 from core.manifest import Manifest
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, StrictInt, ValidationError
@@ -20,6 +21,7 @@ from starlette.exceptions import HTTPException
 
 from stage import library as lib
 from stage.lyrics import song_lyrics
+from stage.lyrics_check import CEILING_S, LyricsChecker, LyricsQuery
 from stage.playlist import Entry, NotAddable, Playlist
 from stage.search import Found, Origin, Result, library_results
 from stage.session import Session, SessionError, SessionView
@@ -53,6 +55,18 @@ class AddRequest(BaseModel):
     duration_s: float | None = None
     thumbnail_url: str | None = None
     song_id: str | None = None
+
+
+class LyricsRequest(BaseModel):
+    """What the lyrics lookup of a search result uses."""
+
+    title: str
+    artist: str
+    album: str | None = None
+    duration_s: float | None = None
+
+    def query(self) -> LyricsQuery:
+        return LyricsQuery(self.title, self.artist, self.album, self.duration_s)
 
 
 class Settings(BaseModel):
@@ -96,6 +110,7 @@ def create_app(
     *,
     web: Path | None,
     find: Callable[[str], Found],
+    lyrics: LyricsChecker,
 ) -> FastAPI:
     """web is the built web folder (holding index.html), or None for the API only."""
     app = FastAPI(
@@ -177,6 +192,12 @@ def create_app(
     @app.get("/api/library")
     def list_library() -> dict:
         return {"songs": [asdict(result) for result in library_results(library)]}
+
+    @app.get("/api/lyrics/status")
+    def lyrics_status(request: Annotated[LyricsRequest, Query()]) -> dict:
+        """Whether a result not in the library has lyrics: blocks up to CEILING_S."""
+        (status,) = lyrics.ask([request.query()], CEILING_S).wait()
+        return {"status": status}
 
     @app.get("/api/library/{song_id}/lyrics")
     def get_lyrics(song_id: str) -> Response:

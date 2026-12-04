@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from stage.lyrics_check import LyricsChecker
 from stage.player import ListenerSilent
 from stage.playlist import Playlist
 from stage.search import OFFLINE_NOTICE, Found, Result
@@ -18,8 +19,25 @@ LYRICS = "[00:05.00] Line one\r\n[00:07.50][00:10.00] Line two\r\n"
 EARLY = "early-song--artist-name--e7f8a9"
 
 
+class FakeLrclib:
+    """LRCLIB's get: the /api/get reply of each track, else 404, and no hits."""
+
+    def __init__(self) -> None:
+        self.records: dict[str, tuple[int, object]] = {}
+        self.asked: list[tuple[str, dict]] = []
+
+    def __call__(self, path: str, params: dict):
+        self.asked.append((path, params))
+        if path == "/api/search":
+            return 200, []
+        return self.records.get(params["track_name"], (404, None))
+
+
 class Stage:
-    """The Stage API over a library of two packages, a fake player and no Studio."""
+    """The Stage API over a library of two packages, a fake player and no Studio.
+
+    Its lyrics checker, over a fake LRCLIB, runs once the fixture starts it.
+    """
 
     def __init__(self, packages, player, web: Path | None = None) -> None:
         packages.add(FIRST, title="First Song", duration_s=200.0, lyrics=LYRICS)
@@ -30,9 +48,16 @@ class Stage:
         self.session = Session(self.playlist, packages.path, player, follow=False)
         self.queries: list[str] = []
         self.found = Found([])
+        self.lrclib = FakeLrclib()
+        self.checker = LyricsChecker(self.lrclib)
         self.client = TestClient(
             create_app(
-                packages.path, self.playlist, self.session, web=web, find=self.find
+                packages.path,
+                self.playlist,
+                self.session,
+                web=web,
+                find=self.find,
+                lyrics=self.checker,
             )
         )
 
@@ -50,8 +75,11 @@ class Stage:
 
 
 @pytest.fixture
-def stage(packages, player) -> Stage:
-    return Stage(packages, player)
+def stage(packages, player):
+    stage = Stage(packages, player)
+    stage.checker.start()
+    yield stage
+    stage.checker.stop()
 
 
 def test_state_of_a_new_stage(stage) -> None:
@@ -340,6 +368,7 @@ def test_adding_a_library_song_makes_a_ready_entry(stage) -> None:
             "duration_s": 200.0,
             "thumbnail_url": None,
             "song_id": FIRST,
+            "lyrics": "synced",
         },
     }
     state = stage.client.get("/api/state").json()
@@ -509,6 +538,7 @@ def test_search_wraps_the_stage_search(stage) -> None:
                 "duration_s": None,
                 "thumbnail_url": None,
                 "song_id": None,
+                "lyrics": None,
             }
         ],
         "notice": "offline",
@@ -525,10 +555,54 @@ def test_search_with_internet_has_no_notice(stage) -> None:
 def test_library_lists_every_song(stage) -> None:
     songs = stage.client.get("/api/library").json()["songs"]
 
-    assert [(song["song_id"], song["title"]) for song in songs] == [
-        (FIRST, "First Song"),
-        (SECOND, "Second Song"),
+    assert [(song["song_id"], song["title"], song["lyrics"]) for song in songs] == [
+        (FIRST, "First Song", "synced"),
+        (SECOND, "Second Song", "none"),
     ]
+
+
+def test_the_lyrics_status_of_a_result_comes_from_the_checker(stage) -> None:
+    stage.lrclib.records["New Song"] = (200, {"plainLyrics": "Line one"})
+
+    response = stage.client.get(
+        "/api/lyrics/status",
+        params={
+            "title": "New Song",
+            "artist": "Artist Name",
+            "album": "Album Name",
+            "duration_s": 199.6,
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "plain"}
+    assert stage.lrclib.asked[0] == (
+        "/api/get",
+        {
+            "track_name": "New Song",
+            "artist_name": "Artist Name",
+            "album_name": "Album Name",
+            "duration": 200,
+        },
+    )
+
+
+def test_a_result_without_album_or_duration_has_a_status_too(stage) -> None:
+    response = stage.client.get(
+        "/api/lyrics/status", params={"title": "New Song", "artist": "Artist Name"}
+    )
+
+    assert response.json() == {"status": "none"}
+    assert stage.lrclib.asked[0] == (
+        "/api/get",
+        {"track_name": "New Song", "artist_name": "Artist Name"},
+    )
+
+
+def test_a_lyrics_status_without_a_title_is_an_invalid_request(stage) -> None:
+    response = stage.client.get("/api/lyrics/status", params={"artist": "A"})
+
+    assert (response.status_code, response.json()["error"]) == (422, "invalid_request")
 
 
 def test_lyrics_of_a_library_song(stage) -> None:

@@ -20,9 +20,10 @@ from pydantic import ValidationError
 
 from stage import library as lib
 from stage.lyrics import song_lyrics
+from stage.lyrics_check import CEILING_S, LyricsChecker, LyricsQuery, Ticket
 from stage.playlist import NotAddable, Playlist
 from stage.search import Found, Result, from_library
-from stage.server import AddRequest, entry_json
+from stage.server import AddRequest, LyricsRequest, entry_json
 from stage.session import Session, SessionError, SessionView
 from stage.store import Store, StoreError
 
@@ -50,6 +51,10 @@ READ_TICK_S = 1.0
 REQUEST_EXPIRY_MS = 15_000
 # Searches run here, off the reader, so an add or a remove never waits on one.
 SEARCH_WORKERS = 2
+# Lyrics requests wait here for their lookups, up to CEILING_S each, so they
+# hold neither the reader nor a search. The reader itself queues the lookups,
+# in the order it takes the requests.
+LYRICS_WORKERS = 4
 # How much of a request that cannot be read goes into the log.
 LOGGED_CHARS = 200
 
@@ -270,15 +275,20 @@ class RequestReader:
         playlist: Playlist,
         session: Session,
         find: Callable[[str], Found],
+        lyrics: LyricsChecker,
     ) -> None:
         self._store = store
         self._clock = clock
         self._playlist = playlist
         self._session = session
         self._find = find
+        self._lyrics = lyrics
         self._cleared = False
         self._searches = ThreadPoolExecutor(
             SEARCH_WORKERS, thread_name_prefix="stage-public-search"
+        )
+        self._badges = ThreadPoolExecutor(
+            LYRICS_WORKERS, thread_name_prefix="stage-public-lyrics"
         )
         self._stopping = threading.Event()
 
@@ -299,13 +309,15 @@ class RequestReader:
         threading.Thread(target=self._run, name="stage-requests", daemon=True).start()
 
     def stop(self) -> None:
-        """End the reader; a search running finishes on its own."""
+        """End the reader; a search or a lyrics request running finishes alone."""
         self._stopping.set()
         self._searches.shutdown(wait=False, cancel_futures=True)
+        self._badges.shutdown(wait=False, cancel_futures=True)
 
     def close(self) -> None:
-        """Wait for the searches started, for tests."""
+        """Wait for the searches and the lyrics requests started, for tests."""
         self._searches.shutdown(wait=True)
+        self._badges.shutdown(wait=True)
 
     def _run(self) -> None:
         while not self._stopping.is_set():
@@ -347,6 +359,18 @@ class RequestReader:
         if request.get("op") == "search" and isinstance(request.get("q"), str):
             try:
                 self._searches.submit(self._search, request_id, request["q"])
+            except RuntimeError:
+                # stop() shut the pool while this cycle ran.
+                pass
+            return
+        queries = None
+        if request.get("op") == "lyrics":
+            queries = _lyrics_queries(request.get("songs"))
+        if queries is not None:
+            # The ceiling counts from when the public function stored it.
+            ticket = self._lyrics.ask(queries, CEILING_S - age_ms / 1000)
+            try:
+                self._badges.submit(self._answer_lyrics, request_id, ticket)
             except RuntimeError:
                 # stop() shut the pool while this cycle ran.
                 pass
@@ -408,5 +432,24 @@ class RequestReader:
             # The pool would keep the error to itself.
             log.exception("public request %s failed", request_id)
 
+    def _answer_lyrics(self, request_id: str, ticket: Ticket) -> None:
+        try:
+            self._answer(request_id, {"ok": True, "statuses": ticket.wait()})
+        except StoreError:
+            return
+        except Exception:
+            # The pool would keep the error to itself.
+            log.exception("public request %s failed", request_id)
+
     def _answer(self, request_id: str, answer: dict) -> None:
         self._store.set_json(ANSWER_PREFIX + request_id, answer, ANSWER_EXPIRY_S)
+
+
+def _lyrics_queries(songs: object) -> list[LyricsQuery] | None:
+    """The lookups of a lyrics request, or None when it cannot be read."""
+    if not isinstance(songs, list):
+        return None
+    try:
+        return [LyricsRequest.model_validate(song).query() for song in songs]
+    except ValidationError:
+        return None

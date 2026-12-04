@@ -6,8 +6,9 @@
 import { invalidRequest, storeUnavailable, uncachedJson } from '../../../server/responses.js'
 import { StoreError, command, keys } from '../../../server/store.js'
 
-// The most songs a lyrics request may ask for: a search has 10 online results.
-// Also in packages/stage/src/stage/public.py.
+// The most songs a lyrics request may ask for: the online results of a search,
+// ONLINE_LIMIT in packages/stage/src/stage/search.py. Also MAX_LYRICS_SONGS in
+// packages/stage/src/stage/public.py.
 const MAX_LYRICS_SONGS = 10
 
 type PublicRequest =

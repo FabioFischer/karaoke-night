@@ -31,7 +31,8 @@ log = logging.getLogger(__name__)
 
 Status = Literal["synced", "plain", "none", "unknown"]
 
-# The longest a badge waits from its request.
+# The longest a badge waits from its request: BADGES_WITHIN_MS in
+# web/src/lyrics-badges.ts, which the TV counts from the search's answer.
 CEILING_S = 10.0
 # urllib's timeout, which bounds each socket operation, not a whole request:
 # a reply that trickles in never ends it, and the name lookup has none. The

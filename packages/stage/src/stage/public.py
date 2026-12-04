@@ -22,7 +22,7 @@ from stage import library as lib
 from stage.lyrics import song_lyrics
 from stage.lyrics_check import CEILING_S, LyricsChecker, LyricsQuery, Ticket
 from stage.playlist import NotAddable, Playlist
-from stage.search import Found, Result, from_library
+from stage.search import ONLINE_LIMIT, Found, Result, from_library
 from stage.server import AddRequest, LyricsRequest, entry_json
 from stage.session import Session, SessionError, SessionView
 from stage.store import Store, StoreError
@@ -55,9 +55,9 @@ SEARCH_WORKERS = 2
 # hold neither the reader nor a search. The reader itself queues the lookups,
 # in the order it takes the requests.
 LYRICS_WORKERS = 4
-# The most songs a lyrics request may ask for: a search has 10 online results.
+# The most songs a lyrics request may ask for: the online results of a search.
 # Also in web/api/public/requests/index.ts.
-MAX_LYRICS_SONGS = 10
+MAX_LYRICS_SONGS = ONLINE_LIMIT
 # How much of a request that cannot be read goes into the log.
 LOGGED_CHARS = 200
 

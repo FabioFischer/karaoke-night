@@ -3,6 +3,7 @@
 import {
   ApiError,
   request,
+  type BadgeStatus,
   type Entry,
   type Lyrics,
   type MoveBy,
@@ -46,14 +47,24 @@ export interface Snapshot {
 type StateAnswer = Snapshot | { version: 1; snapshot: null }
 
 type Answer =
-  | { ok: true; entry_id?: string; results?: Song[]; notice?: 'offline' | null }
+  | {
+      ok: true
+      entry_id?: string
+      results?: Song[]
+      notice?: 'offline' | null
+      statuses?: BadgeStatus[]
+    }
   | { ok: false; error: string }
+
+/** What the lyrics lookup of a search result uses. */
+type LyricsLookup = Pick<Song, 'title' | 'artist' | 'album' | 'duration_s'>
 
 type PublicRequest =
   | { op: 'add'; song: Song }
   | { op: 'remove'; entry_id: string }
   | { op: 'move'; entry_id: string; by: MoveBy }
   | { op: 'search'; q: string }
+  | { op: 'lyrics'; songs: LyricsLookup[] }
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -145,6 +156,24 @@ export const publicApi = {
         throw new ApiError('search_no_answer', error.detail)
       }
       throw error
+    }
+  },
+  /**
+   * The lyrics badges of results not in the library, in one request apart
+   * from the search. Never fails: a badge without an answer is unknown.
+   */
+  lyrics: async (songs: Song[]): Promise<BadgeStatus[]> => {
+    const lookups = songs.map(({ title, artist, album, duration_s }) => ({
+      title,
+      artist,
+      album,
+      duration_s,
+    }))
+    try {
+      const answer = await askOk({ op: 'lyrics', songs: lookups })
+      return songs.map((_song, index) => answer.statuses?.[index] ?? 'unknown')
+    } catch {
+      return songs.map(() => 'unknown')
     }
   },
 }

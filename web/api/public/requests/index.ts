@@ -11,6 +11,7 @@ type PublicRequest =
   | { op: 'remove'; entry_id: string }
   | { op: 'move'; entry_id: string; by: -1 | 1 }
   | { op: 'search'; q: string }
+  | { op: 'lyrics'; songs: object[] }
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -26,6 +27,9 @@ function readRequest(body: unknown): PublicRequest | null {
     return { op: 'move', entry_id: body.entry_id, by: body.by }
   }
   if (body.op === 'search' && typeof body.q === 'string') return { op: 'search', q: body.q }
+  if (body.op === 'lyrics' && Array.isArray(body.songs) && body.songs.every(isObject)) {
+    return { op: 'lyrics', songs: body.songs }
+  }
   return null
 }
 

@@ -2,6 +2,12 @@
 
 export type Origin = 'library' | 'ytmusic' | 'yt-dlp'
 
+/** Whether a song has lyrics: synced, plain only, or none. */
+export type LyricsStatus = 'synced' | 'plain' | 'none'
+
+/** A result's lyrics as its badge shows them: unknown when LRCLIB did not tell in time. */
+export type BadgeStatus = LyricsStatus | 'unknown'
+
 export interface Song {
   title: string
   artist: string
@@ -11,6 +17,8 @@ export interface Song {
   duration_s: number | null
   thumbnail_url: string | null
   song_id: string | null
+  /** A library song's, from its manifest; null for a result not in the library, absent from an older Stage. */
+  lyrics?: LyricsStatus | null
 }
 
 export type EntryState =
@@ -150,11 +158,26 @@ export async function request<T>(
   return payload as T
 }
 
+function lookupParams(song: Song): URLSearchParams {
+  const params = new URLSearchParams({ title: song.title, artist: song.artist })
+  if (song.album !== null) params.set('album', song.album)
+  if (song.duration_s !== null) params.set('duration_s', String(song.duration_s))
+  return params
+}
+
 export const api = {
   state: () => request<StageState>('GET', '/api/state'),
   search: (query: string) =>
     request<SearchAnswer>('GET', `/api/search?q=${encodeURIComponent(query)}`),
   library: () => request<{ songs: Song[] }>('GET', '/api/library'),
+  /** Blocks on the Stage until LRCLIB answers, 10 s at most. */
+  lyricsStatus: (song: Song, signal?: AbortSignal) =>
+    request<{ status: BadgeStatus }>(
+      'GET',
+      `/api/lyrics/status?${lookupParams(song)}`,
+      undefined,
+      signal,
+    ),
   lyrics: (songId: string) =>
     request<Lyrics>('GET', `/api/library/${encodeURIComponent(songId)}/lyrics`),
   add: (song: Song) => request<Entry>('POST', '/api/playlist', song),

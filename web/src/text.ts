@@ -37,6 +37,9 @@ export const text = {
     add: 'Adicionar',
     adding: 'Adicionando...',
     added: 'Na fila',
+    /** The accessible names of the red badge of a result's lyrics. */
+    lyricsNone: 'Sem letra',
+    lyricsPlain: 'Letra parada',
     noThumbnail: '♪',
     separator: ' · ',
   },

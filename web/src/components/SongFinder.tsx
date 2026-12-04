@@ -1,11 +1,13 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { toApiError, type ApiError, type SearchAnswer, type Song } from '../api'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { toApiError, type ApiError, type BadgeStatus, type SearchAnswer, type Song } from '../api'
 import { useCalls } from '../calls'
 import { text } from '../text'
 import { ErrorNote } from './ErrorNote'
 import { SongItem } from './SongItem'
 
 type Tab = 'search' | 'library'
+/** A result's lyrics badge, pending until the Stage answers. */
+type Badge = BadgeStatus | 'pending'
 
 /** Search (library first, then YouTube Music) and the library, each song with its add button. */
 export function SongFinder() {
@@ -47,8 +49,33 @@ export function SearchView() {
   const calls = useCalls()
   const [query, setQuery] = useState('')
   const [answer, setAnswer] = useState<SearchAnswer | null>(null)
+  const [badges, setBadges] = useState<Badge[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<ApiError | null>(null)
+  // The badges of the results shown; a new answer gives up on the last ones.
+  const lookups = useRef<AbortController | null>(null)
+
+  useEffect(() => () => lookups.current?.abort(), [])
+
+  /** The results show at once; the badge of each one not in the library follows. */
+  function askBadges(results: Song[]) {
+    lookups.current?.abort()
+    const controller = new AbortController()
+    lookups.current = controller
+    setBadges(results.map((song) => (song.song_id === null ? 'pending' : libraryBadge(song))))
+    const asked = results.flatMap((song, index) => (song.song_id === null ? [index] : []))
+    if (asked.length === 0) return
+    const statuses = calls.lyricsStatuses(
+      asked.map((index) => results[index]),
+      controller.signal,
+    )
+    statuses.forEach((status, at) =>
+      status.then((badge) => {
+        if (controller.signal.aborted) return
+        setBadges((shown) => shown.map((old, index) => (index === asked[at] ? badge : old)))
+      }),
+    )
+  }
 
   async function search(event: FormEvent) {
     event.preventDefault()
@@ -56,7 +83,9 @@ export function SearchView() {
     setBusy(true)
     setError(null)
     try {
-      setAnswer(await calls.search(query))
+      const found = await calls.search(query)
+      setAnswer(found)
+      askBadges(found.results)
     } catch (caught) {
       setError(toApiError(caught))
     } finally {
@@ -85,7 +114,9 @@ export function SearchView() {
           {answer.detail && <p className="detail">{answer.detail}</p>}
         </div>
       )}
-      {answer && <SongList songs={answer.results} empty={text.finder.noResults} />}
+      {answer && (
+        <SongList songs={answer.results} badges={badges} empty={text.finder.noResults} />
+      )}
     </>
   )
 }
@@ -108,15 +139,26 @@ export function LibraryView() {
 
   if (error) return <ErrorNote code={error.code} detail={error.detail} />
   if (songs === null) return <p>{text.loading}</p>
-  return <SongList songs={songs} empty={text.finder.emptyLibrary} />
+  return (
+    <SongList songs={songs} badges={songs.map(libraryBadge)} empty={text.finder.emptyLibrary} />
+  )
 }
 
-function SongList({ songs, empty }: { songs: Song[]; empty: string }) {
-  if (songs.length === 0) return <p className="muted">{empty}</p>
+/** A library song's badge: from its manifest, so its add never waits. */
+function libraryBadge(song: Song): BadgeStatus {
+  return song.lyrics ?? 'unknown'
+}
+
+function SongList(props: { songs: Song[]; badges: Badge[]; empty: string }) {
+  if (props.songs.length === 0) return <p className="muted">{props.empty}</p>
   return (
     <ul className="song-list">
-      {songs.map((song, index) => (
-        <SongItem key={song.song_id ?? song.video_id ?? String(index)} song={song} />
+      {props.songs.map((song, index) => (
+        <SongItem
+          key={song.song_id ?? song.video_id ?? String(index)}
+          song={song}
+          lyrics={props.badges[index] ?? 'unknown'}
+        />
       ))}
     </ul>
   )

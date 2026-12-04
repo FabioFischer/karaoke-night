@@ -126,6 +126,21 @@ describe('POST /api/public/requests', () => {
     expect(store.commands.every(([name, key]) => name === 'RPUSH' && key === 'karaoke:requests')).toBe(true)
   })
 
+  it('stores a lyrics request with its songs as sent, and only the contract fields', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(1_800_000_000_000)
+    const songs = [
+      { title: 'Placeholder Song', artist: 'Placeholder Artist', album: null, duration_s: 200 },
+      { title: 'Other Song', artist: 'Other Artist' },
+    ]
+    const response = await post(JSON.stringify({ op: 'lyrics', songs, q: 'dropped' }))
+    vi.useRealTimers()
+
+    expect(response.status).toBe(202)
+    const { id } = (await response.json()) as { id: string }
+    expect(storedRequests()).toEqual([{ id, op: 'lyrics', songs, at_ms: 1_800_000_000_000 }])
+  })
+
   it('stores a move one place either way, with only the contract fields', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(1_800_000_000_000)
@@ -162,6 +177,10 @@ describe('POST /api/public/requests', () => {
     ['a move without by', '{"op":"move","entry_id":"e2"}'],
     ['a move without an entry', '{"op":"move","by":1}'],
     ['a move with a number id', '{"op":"move","entry_id":2,"by":1}'],
+    ['a lyrics request without songs', '{"op":"lyrics"}'],
+    ['a lyrics request whose songs are an object', '{"op":"lyrics","songs":{"title":"T"}}'],
+    ['a lyrics request with a song that is text', '{"op":"lyrics","songs":["a song"]}'],
+    ['a lyrics request with a song that is an array', '{"op":"lyrics","songs":[[]]}'],
     ['a song nested too deep to store', `{"op":"add","song":${'{"a":'.repeat(200_000)}1${'}'.repeat(200_000)}}`],
   ])('refuses %s with 422 and stores nothing', async (_name, body) => {
     await expectUncached(await post(body), 422, '{"error":"invalid_request"}')

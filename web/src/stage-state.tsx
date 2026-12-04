@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { api, type StageState } from './api'
+import { api, type BadgeStatus, type Song, type StageState } from './api'
 import { CallsContext } from './calls'
 
 const POLL_MS = 250
@@ -12,6 +12,22 @@ interface StageContextValue {
 }
 
 const StageContext = createContext<StageContextValue | null>(null)
+
+/**
+ * One badge call at a time, in the order of the results: the Stage looks them
+ * up one at a time anyway, and the browser's few connections to it stay free
+ * for the state polls.
+ */
+function lyricsOneByOne(songs: Song[], signal: AbortSignal): Promise<BadgeStatus>[] {
+  let previous: Promise<unknown> = Promise.resolve()
+  return songs.map((song) => {
+    const status = previous
+      .then(async () => (signal.aborted ? 'unknown' : (await api.lyricsStatus(song, signal)).status))
+      .catch((): BadgeStatus => 'unknown')
+    previous = status
+    return status
+  })
+}
 
 function isStageState(value: unknown): value is StageState {
   return typeof value === 'object' && value !== null && 'session' in value && 'playlist' in value
@@ -71,6 +87,7 @@ export function StageStateProvider({ children }: { children: ReactNode }) {
   const calls = {
     search: api.search,
     library: api.library,
+    lyricsStatuses: lyricsOneByOne,
     add: api.add,
     remove: api.remove,
     move: api.move,

@@ -201,6 +201,10 @@ class Publisher:
             },
             "playlist": playlist,
             "lyrics": self._lyrics_of(view) if view.state == "playing" else None,
+            # Not published: the end of the count (section 5.8) goes out at
+            # once with the anchor of REAPER's real play, which comes up to
+            # a position read later than the count's anchor foresaw.
+            "counting": view.position_s is not None and view.position_s < 0,
         }
 
     def _lyrics_of(self, view: SessionView) -> dict | None:

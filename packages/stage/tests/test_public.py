@@ -12,7 +12,11 @@ from stage.session import Session
 
 FIRST = "first-song--artist-name--a1b2c3"
 SECOND = "second-song--artist-name--d4e5f6"
-LYRICS = "[00:01.00] Line one\r\n[00:03.50] Line two\r\n"
+# Sung after the count's 4 s, so a start plays at once.
+LYRICS = "[00:05.00] Line one\r\n[00:07.50] Line two\r\n"
+# Sung at 1 s, so a start counts 3 s before it plays.
+EARLY = "early-song--artist-name--e7f8a9"
+EARLY_LYRICS = "[00:01.00] Line one\r\n"
 # The fake store's TIME at the Stage's clock START: the store clock is the
 # Stage's clock plus OFFSET_MS.
 START = 100.0
@@ -144,8 +148,8 @@ def test_a_playing_snapshot_carries_the_anchor_and_the_lyrics(stage) -> None:
             "song_id": FIRST,
             "status": "synced",
             "lines": [
-                {"time_s": 1.0, "text": "Line one"},
-                {"time_s": 3.5, "text": "Line two"},
+                {"time_s": 5.0, "text": "Line one"},
+                {"time_s": 7.5, "text": "Line two"},
             ],
         },
     }
@@ -162,6 +166,51 @@ def test_the_anchor_of_a_start_is_position_zero_when_play_returned(stage) -> Non
     assert stage.snapshot()["session"]["anchor"] == {
         "position_s": 0.0,
         "at_ms": STORE_START_MS + 5_000,
+    }
+
+
+def test_the_anchor_of_a_count_is_its_negative_position(stage) -> None:
+    """The phone counts from the anchor: the song plays at position 0."""
+    stage.packages.add(EARLY, duration_s=200.0, lyrics=EARLY_LYRICS)
+    stage.add(EARLY)
+    stage.tick(5.0)
+    stage.session.start()
+    stage.tick(0.3)
+
+    stage.publisher.cycle()
+
+    session = stage.snapshot()["session"]
+    assert (session["state"], session["paused"]) == ("playing", False)
+    assert session["anchor"] == {
+        "position_s": -3.0,
+        "at_ms": STORE_START_MS + 5_000,
+    }
+
+
+def test_the_anchor_of_the_play_after_a_count_is_published_at_once(stage) -> None:
+    """REAPER plays on the first position read after the count ends: the
+    phone takes the real start without waiting for the refresh, and the
+    reads during the count publish nothing new."""
+    stage.packages.add(EARLY, duration_s=200.0, lyrics="[00:02.00] Line one\r\n")
+    stage.add(EARLY)
+    stage.tick(5.0)
+    stage.session.start()
+    stage.publisher.cycle()
+    stage.tick(0.5)
+    stage.session.poll()
+    stage.publisher.cycle()
+    assert stage.snapshot()["published_at_ms"] == STORE_START_MS + 5_000
+
+    stage.tick(1.7)
+    stage.session.poll()
+    stage.tick(0.3)
+    stage.publisher.cycle()
+
+    snapshot = stage.snapshot()
+    assert snapshot["published_at_ms"] == STORE_START_MS + 7_500
+    assert snapshot["session"]["anchor"] == {
+        "position_s": 0.0,
+        "at_ms": STORE_START_MS + 7_200,
     }
 
 
@@ -426,6 +475,8 @@ def test_lyrics_that_cannot_be_decoded_publish_as_null(stage, caplog) -> None:
     (stage.library / FIRST / "lyrics.lrc").write_bytes(b"[00:01.00] Caf\xe9\r\n")
     stage.add(FIRST)
     stage.session.start()
+    # The start warned already that the song plays without a count.
+    caplog.clear()
 
     with caplog.at_level(logging.WARNING, logger="stage"):
         stage.publisher.cycle()

@@ -1635,3 +1635,297 @@ def test_reaper_ending_an_excerpt_is_not_the_end_of_the_song_after_it(
     steps = reaper.ops()
     excerpt_steps = steps[: steps.index("SET/POS/9.500") + 1]
     assert excerpt_steps[-3:] == ["40042", "1007", "SET/POS/9.500"]
+
+
+# The count before the first sung line.
+
+EARLY = "early-song--artist-name--7c8d9e"
+# A blank first stamp is no sung line: the first one is at 1 s, so the count
+# takes 3 s before REAPER plays.
+EARLY_LYRICS = "[00:00.00]\r\n[00:01.00] Line one\r\n[00:03.00] Line two\r\n"
+
+
+@pytest.fixture
+def early(playlist, packages):
+    """The entry of the setup: a song whose first sung line is at 1 s."""
+    packages.add(EARLY, duration_s=200.0, lyrics=EARLY_LYRICS)
+    return playlist.add(library_song(EARLY))
+
+
+def clocked(playlist, packages, player, *times: float) -> Session:
+    return Session(playlist, packages.path, player, follow=False, clock=ticking(*times))
+
+
+@pytest.mark.parametrize(
+    ("lyrics", "position_s"),
+    [
+        (EARLY_LYRICS, -3.0),
+        ("[00:00.00] Line one\r\n", -4.0),
+        ("[00:03.90] Line one\r\n", pytest.approx(-0.1)),
+    ],
+)
+def test_a_song_sung_within_4_s_starts_with_a_count_before_reaper_plays(
+    playlist, packages, player, lyrics, position_s
+) -> None:
+    packages.add(EARLY, duration_s=200.0, lyrics=lyrics)
+    entry = playlist.add(library_song(EARLY))
+    session = clocked(playlist, packages, player, 10.0)
+    session.configure(["lead", "drums"], -1)
+
+    session.start()
+
+    manifest = (packages.path / EARLY / "manifest.json").resolve()
+    assert player.calls[0] == ("load", manifest)
+    assert player.names()[1:] == ["set_mute"] * 7 + [
+        "transpose",
+        "volume_db",
+        "volume_db",
+    ]
+    assert mutes(player) == {stem: stem in ("lead", "drums") for stem in STEMS}
+    view = session.view()
+    assert (view.state, view.entry_id, view.paused, view.duration_s) == (
+        "playing",
+        entry.id,
+        False,
+        200.0,
+    )
+    assert (view.position_s, view.position_at_s) == (position_s, 10.0)
+
+
+def test_the_count_moves_with_the_clock_and_plays_the_song_at_its_end(
+    playlist, packages, player, early
+) -> None:
+    session = clocked(playlist, packages, player, 10.0, 11.0, 12.99, 13.0, 13.02)
+    session.start()
+
+    session.poll()
+    assert (session.view().position_s, session.view().position_at_s) == (-2.0, 11.0)
+    session.poll()
+    assert session.view().position_s == pytest.approx(-0.01)
+    assert "play" not in player.names()
+    session.poll()
+
+    assert player.names().count("play") == 1
+    view = session.view()
+    assert (view.state, view.position_s, view.position_at_s) == (
+        "playing",
+        0.0,
+        13.02,
+    )
+
+
+def test_the_song_after_its_count_is_followed_as_any_song(
+    playlist, packages, player, early
+) -> None:
+    session = clocked(
+        playlist, packages, player, 10.0, 13.0, 13.02, 20.0, 20.4, 21.0, 21.4
+    )
+    player.positions = [7.0, 200.0]
+    player.end = True
+    session.start()
+    session.poll()
+
+    session.poll()
+    assert (session.view().position_s, session.view().position_at_s) == (
+        7.0,
+        pytest.approx(20.2),
+    )
+    session.poll()
+
+    assert session.view().state == "results"
+
+
+def test_no_end_of_song_is_read_during_the_count(
+    playlist, packages, player, early
+) -> None:
+    """REAPER stays stopped during the count, which the end of song rule
+    would read as an end."""
+    session = clocked(playlist, packages, player, 10.0, 11.0)
+    player.end = True
+    player.positions = []
+    session.start()
+    player.calls.clear()
+
+    session.poll()
+
+    assert player.calls == []
+    assert session.view().state == "playing"
+
+
+def test_stop_during_the_count_never_plays_and_shows_the_results(
+    playlist, packages, player, early
+) -> None:
+    session = clocked(playlist, packages, player, 10.0)
+    session.start()
+    calls = len(player.calls)
+
+    session.stop()
+    session.poll()
+
+    assert player.names()[calls:] == ["stop"]
+    view = session.view()
+    assert (view.state, view.paused, view.error) == ("results", False, None)
+
+
+def test_stop_during_the_count_ends_its_follower(playlist, packages, player) -> None:
+    packages.add(EARLY, duration_s=200.0, lyrics="[00:03.90] Line one\r\n")
+    playlist.add(library_song(EARLY))
+    session = Session(playlist, packages.path, player, poll_s=0.001)
+
+    session.start()
+    session.stop()
+    time.sleep(0.3)
+    session.close()
+
+    assert "play" not in player.names()
+    assert session.view().state == "results"
+
+
+def test_the_follower_plays_the_song_once_the_count_is_over(
+    playlist, packages, player
+) -> None:
+    packages.add(EARLY, duration_s=200.0, lyrics="[00:03.90] Line one\r\n")
+    playlist.add(library_song(EARLY))
+    session = Session(playlist, packages.path, player, poll_s=0.001)
+
+    session.start()
+    deadline = time.monotonic() + 5
+    while "play" not in player.names() and time.monotonic() < deadline:
+        time.sleep(0.001)
+    time.sleep(0.01)
+    session.close()
+
+    assert player.names().count("play") == 1
+    view = session.view()
+    assert (view.state, view.position_s) == ("playing", 0.0)
+
+
+def test_pause_and_resume_are_refused_during_the_count(session, early, player) -> None:
+    session.start()
+
+    refused(session.pause, "wrong_state")
+    refused(session.resume, "wrong_state")
+
+    assert "pause" not in player.names()
+    assert "resume" not in player.names()
+    assert (session.view().state, session.view().paused) == ("playing", False)
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        (ReaperUnreachable("could not reach REAPER"), "reaper_unreachable"),
+        (ListenerSilent("the listener did not answer"), "listener_silent"),
+    ],
+)
+def test_a_reaper_error_playing_after_the_count_goes_back_to_the_setup(
+    playlist, packages, player, early, error, code
+) -> None:
+    session = clocked(playlist, packages, player, 10.0, 13.0, 20.0)
+    session.configure(["drums"], 2)
+    session.start()
+    player.failures["play"] = error
+
+    session.poll()
+
+    view = session.view()
+    assert (view.state, view.entry_id, view.muted, view.key) == (
+        "setup",
+        early.id,
+        ("drums",),
+        2,
+    )
+    assert (view.position_s, view.position_at_s, view.paused) == (None, None, False)
+    assert (view.error, view.detail) == (code, str(error))
+    assert playlist.first().id == early.id
+    calls = len(player.calls)
+    session.poll()
+    assert len(player.calls) == calls
+
+    del player.failures["play"]
+    session.start()
+    assert (session.view().state, session.view().position_s) == ("playing", -3.0)
+    assert session.view().error is None
+
+
+def test_play_next_counts_before_a_song_sung_within_4_s(
+    playlist, packages, player
+) -> None:
+    packages.add(EARLY, duration_s=200.0, lyrics=EARLY_LYRICS)
+    playlist.add(library_song(FIRST))
+    following = playlist.add(library_song(EARLY))
+    session = clocked(playlist, packages, player, 10.0, 20.0)
+    session.configure(["drums"], 3)
+    session.start()
+    session.stop()
+    player.calls.clear()
+
+    session.play_next()
+
+    manifest = (packages.path / EARLY / "manifest.json").resolve()
+    assert player.calls[0] == ("load", manifest)
+    assert "play" not in player.names()
+    view = session.view()
+    assert (view.state, view.entry_id, view.muted, view.key) == (
+        "playing",
+        following.id,
+        ("drums",),
+        0,
+    )
+    assert (view.position_s, view.position_at_s) == (-3.0, 20.0)
+
+
+@pytest.mark.parametrize("lyrics", ["at 4 s", "none", "unsynced"])
+def test_no_count_for_a_song_sung_from_4_s_or_without_synced_lyrics(
+    playlist, packages, player, lyrics
+) -> None:
+    packages.add(EARLY, duration_s=200.0, lyrics="[00:04.00] Line one\r\n")
+    manifest_path = packages.path / EARLY / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if lyrics == "none":
+        del manifest["lyrics"]
+    elif lyrics == "unsynced":
+        (packages.path / EARLY / "lyrics.lrc").write_text("Line one\r\n", "utf-8")
+        manifest["lyrics"]["synced"] = False
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    playlist.add(library_song(EARLY))
+    session = clocked(playlist, packages, player, 10.0)
+
+    session.start()
+
+    assert player.names()[-3:] == ["play", "volume_db", "volume_db"]
+    assert (session.view().position_s, session.view().position_at_s) == (0.0, 10.0)
+
+
+@pytest.mark.parametrize("damage", ["missing", "undecodable"])
+def test_no_count_for_a_song_whose_lyrics_cannot_be_read(
+    session, playlist, packages, player, damage, caplog
+) -> None:
+    packages.add(EARLY, lyrics=EARLY_LYRICS)
+    lyrics_path = packages.path / EARLY / "lyrics.lrc"
+    if damage == "missing":
+        lyrics_path.unlink()
+    else:
+        # Saved in Latin-1, not UTF-8.
+        lyrics_path.write_bytes(b"[00:01.00] Caf\xe9\r\n")
+    playlist.add(library_song(EARLY))
+
+    with caplog.at_level(logging.WARNING, logger="stage"):
+        session.start()
+
+    assert "play" in player.names()
+    view = session.view()
+    assert (view.state, view.position_s, view.error) == ("playing", 0.0, None)
+    assert len(caplog.messages) == 1
+    assert caplog.messages[0].startswith(
+        f"could not read the lyrics of {EARLY}, so the song plays without a count: "
+    )
+
+
+def test_the_count_leaves_the_excerpt_as_it_was(session, early, player) -> None:
+    session.preview()
+
+    assert player.names()[-4:] == ["play", "seek", "volume_db", "volume_db"]
+    assert ("seek", 0.0) in player.calls
+    view = session.view()
+    assert (view.state, view.previewing, view.position_s) == ("setup", True, 0.0)

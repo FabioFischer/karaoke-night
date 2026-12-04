@@ -16,6 +16,8 @@ export function PlayingView({ state }: { state: StageState }) {
   const stop = useAction()
   const pause = useAction()
   const volumes = useAction()
+  // During the count before the first sung line REAPER has not played yet, so nothing can pause.
+  const counting = session.position_s !== null && session.position_s < 0
 
   function pauseLabel(): string {
     if (pause.busy) return session.paused ? text.playing.resuming : text.playing.pausing
@@ -30,6 +32,7 @@ export function PlayingView({ state }: { state: StageState }) {
           songId={entry?.song.song_id ?? null}
           position={position}
           duration={session.duration_s}
+          countdown
         />
       </main>
       <footer className="bottom-bar playing-bar">
@@ -37,7 +40,7 @@ export function PlayingView({ state }: { state: StageState }) {
           type="button"
           className="button-pause"
           aria-pressed={session.paused}
-          disabled={pause.busy}
+          disabled={pause.busy || counting}
           onClick={() => pause.run(() => api.act(session.paused ? 'resume' : 'pause'))}
         >
           {pauseLabel()}

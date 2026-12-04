@@ -128,6 +128,7 @@ export function SetupView({ state }: { state: StageState }) {
               songId={entry.song.song_id}
               position={position}
               duration={session.duration_s}
+              countdown={false}
             />
           </div>
         )}

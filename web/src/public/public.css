@@ -81,6 +81,12 @@ h1 {
   font-size: 1.2rem;
 }
 
+/* In the top padding of the phone's lyrics, which is less than the TV's: a smaller number. */
+.phone .countdown {
+  padding-top: 3svh;
+  font-size: 5rem;
+}
+
 /* Search results: the add button under the song when the screen is narrow */
 
 .phone .song-item {

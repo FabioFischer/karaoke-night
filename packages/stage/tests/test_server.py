@@ -13,7 +13,9 @@ from stage.session import Session
 FIRST = "first-song--artist-name--a1b2c3"
 SECOND = "second-song--artist-name--d4e5f6"
 STEMS = ("lead", "backing", "drums", "bass", "guitar", "piano", "other")
-LYRICS = "[00:01.00] Line one\r\n[00:03.50][00:10.00] Line two\r\n"
+# Sung after the count's 4 s, so a start plays at once.
+LYRICS = "[00:05.00] Line one\r\n[00:07.50][00:10.00] Line two\r\n"
+EARLY = "early-song--artist-name--e7f8a9"
 
 
 class Stage:
@@ -84,13 +86,13 @@ def test_preview_and_its_stop_answer_the_state(stage, player) -> None:
 
     assert previewing.status_code == 200
     session = previewing.json()["session"]
-    # LYRICS' first line is at 1 s, so the excerpt starts at the song's start.
+    # LYRICS' first line is at 5 s, so the excerpt starts at 2 s.
     assert (
         session["state"],
         session["entry_id"],
         session["previewing"],
         session["position_s"],
-    ) == ("setup", entry["id"], True, 0.0)
+    ) == ("setup", entry["id"], True, 2.0)
     assert "position_at_s" not in session
     assert stopped.status_code == 200
     session = stopped.json()["session"]
@@ -469,6 +471,20 @@ def test_state_shows_the_position_while_playing(stage, player) -> None:
     assert (session["position_s"], session["duration_s"]) == (12.5, 200.0)
 
 
+def test_a_song_sung_at_once_starts_with_its_count(stage, packages, player) -> None:
+    packages.add(EARLY, duration_s=200.0, lyrics="[00:00.50] Line one\r\n")
+    stage.add(EARLY)
+
+    started = stage.client.post("/api/session/start")
+    paused = stage.client.post("/api/session/pause")
+
+    assert started.status_code == 200
+    session = started.json()["session"]
+    assert (session["state"], session["position_s"]) == ("playing", -3.5)
+    assert "play" not in player.names()
+    assert (paused.status_code, paused.json()["error"]) == (409, "wrong_state")
+
+
 def test_search_wraps_the_stage_search(stage) -> None:
     stage.found = Found(
         [
@@ -523,8 +539,8 @@ def test_lyrics_of_a_library_song(stage) -> None:
     assert synced == {
         "status": "synced",
         "lines": [
-            {"time_s": 1.0, "text": "Line one"},
-            {"time_s": 3.5, "text": "Line two"},
+            {"time_s": 5.0, "text": "Line one"},
+            {"time_s": 7.5, "text": "Line two"},
             {"time_s": 10.0, "text": "Line two"},
         ],
     }

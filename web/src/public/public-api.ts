@@ -176,4 +176,9 @@ export const publicApi = {
       return songs.map(() => 'unknown')
     }
   },
+  /** The same request, as one promise per song: its answer settles them all at once. */
+  lyricsStatuses: (songs: Song[]): Promise<BadgeStatus>[] => {
+    const statuses = publicApi.lyrics(songs)
+    return songs.map((_song, index) => statuses.then((all) => all[index]))
+  },
 }

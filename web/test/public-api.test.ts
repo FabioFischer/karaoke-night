@@ -282,6 +282,14 @@ describe('the lyrics badges of a search', () => {
     expect(outcome).toMatchObject({ done: true, value: ['plain', 'none'] })
   })
 
+  it('settles each song with its own status, all at once', async () => {
+    const third: Song = { ...SONG, title: 'Third Song' }
+    stubRequests([() => json(200, { ok: true, statuses: ['plain', 'none', 'synced'] })])
+    const outcomes = publicApi.lyricsStatuses([SONG, OTHER, third]).map(settle)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(outcomes.map((outcome) => outcome.value)).toEqual(['plain', 'none', 'synced'])
+  })
+
   it('answers unknown for every song once the phone gives up on the answer', async () => {
     stubRequests([])
     const outcome = settle(publicApi.lyrics([SONG, OTHER]))

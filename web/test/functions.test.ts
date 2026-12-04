@@ -141,6 +141,16 @@ describe('POST /api/public/requests', () => {
     expect(storedRequests()).toEqual([{ id, op: 'lyrics', songs, at_ms: 1_800_000_000_000 }])
   })
 
+  it('stores a lyrics request of 10 songs and refuses one of 11 with 422', async () => {
+    const song = { title: 'Placeholder Song', artist: 'Placeholder Artist' }
+    const ten = await post(JSON.stringify({ op: 'lyrics', songs: Array(10).fill(song) }))
+    const eleven = await post(JSON.stringify({ op: 'lyrics', songs: Array(11).fill(song) }))
+
+    expect(ten.status).toBe(202)
+    await expectUncached(eleven, 422, '{"error":"invalid_request"}')
+    expect(storedRequests().length).toBe(1)
+  })
+
   it('stores a move one place either way, with only the contract fields', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(1_800_000_000_000)

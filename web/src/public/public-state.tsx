@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { Entry, Lyrics, Song } from '../api'
+import type { Entry, Lyrics } from '../api'
 import { CallsContext } from '../calls'
 import { clockOffset, isOffline } from './phone-clock'
 import { publicApi, type PublicSession, type Snapshot } from './public-api'
@@ -115,11 +115,7 @@ export function PublicStateProvider({ children }: { children: ReactNode }) {
   const calls = {
     search: publicApi.search,
     library: publicApi.library,
-    // One request for every result: its answer settles them all at once.
-    lyricsStatuses: (songs: Song[]) => {
-      const statuses = publicApi.lyrics(songs)
-      return songs.map((_song, index) => statuses.then((all) => all[index]))
-    },
+    lyricsStatuses: publicApi.lyricsStatuses,
     add: publicApi.add,
     remove: publicApi.remove,
     move: publicApi.move,

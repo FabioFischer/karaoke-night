@@ -170,11 +170,11 @@ export const api = {
   search: (query: string) =>
     request<SearchAnswer>('GET', `/api/search?q=${encodeURIComponent(query)}`),
   library: () => request<{ songs: Song[] }>('GET', '/api/library'),
-  /** Blocks on the Stage until LRCLIB answers, 10 s at most. */
-  lyricsStatus: (song: Song, signal?: AbortSignal) =>
+  /** Blocks on the Stage until LRCLIB answers, withinS at most and never past 10 s. */
+  lyricsStatus: (song: Song, withinS: number, signal?: AbortSignal) =>
     request<{ status: BadgeStatus }>(
       'GET',
-      `/api/lyrics/status?${lookupParams(song)}`,
+      `/api/lyrics/status?${lookupParams(song)}&within_s=${withinS}`,
       undefined,
       signal,
     ),

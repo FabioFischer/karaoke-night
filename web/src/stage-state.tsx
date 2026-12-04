@@ -3,6 +3,9 @@ import { api, type BadgeStatus, type Song, type StageState } from './api'
 import { CallsContext } from './calls'
 
 const POLL_MS = 250
+// The longest a result's add waits for its badge, from the search's answer;
+// the Stage's ceiling (CEILING_S in stage/lyrics_check.py) is the same.
+const BADGES_WITHIN_MS = 10_000
 
 interface StageContextValue {
   /** The last state of the Stage, null until the first answer. */
@@ -16,13 +19,19 @@ const StageContext = createContext<StageContextValue | null>(null)
 /**
  * One badge call at a time, in the order of the results: the Stage looks them
  * up one at a time anyway, and the browser's few connections to it stay free
- * for the state polls.
+ * for the state polls. All of them share BADGES_WITHIN_MS from now, so no add
+ * waits longer; past it a badge is unknown without asking.
  */
 function lyricsOneByOne(songs: Song[], signal: AbortSignal): Promise<BadgeStatus>[] {
+  const deadline = Date.now() + BADGES_WITHIN_MS
   let previous: Promise<unknown> = Promise.resolve()
   return songs.map((song) => {
     const status = previous
-      .then(async () => (signal.aborted ? 'unknown' : (await api.lyricsStatus(song, signal)).status))
+      .then(async (): Promise<BadgeStatus> => {
+        const leftMs = deadline - Date.now()
+        if (signal.aborted || leftMs <= 0) return 'unknown'
+        return (await api.lyricsStatus(song, leftMs / 1000, signal)).status
+      })
       .catch((): BadgeStatus => 'unknown')
     previous = status
     return status

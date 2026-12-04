@@ -85,6 +85,8 @@ def song_json(song_id: str, title: str, duration_s: float, lyrics: str) -> dict:
         "thumbnail_url": None,
         "song_id": song_id,
         "lyrics": lyrics,
+        # The placeholder packages hold only created_at, which stands in for it.
+        "added_at": "2026-11-04T20:00:00Z",
     }
 
 
@@ -842,6 +844,7 @@ def test_a_search_answers_the_results(reader) -> None:
                 "thumbnail_url": None,
                 "song_id": None,
                 "lyrics": None,
+                "added_at": None,
             }
         ],
         "notice": None,

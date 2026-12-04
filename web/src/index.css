@@ -643,8 +643,11 @@ button:disabled {
 
 /* Playing: the lyrics fill the screen */
 
+/* Clips the lyrics' padding where the bottom bar is tall: the count's
+   positioned frame would otherwise paint the overflow over the bar. */
 .playing {
   min-height: 0;
+  overflow: hidden;
 }
 
 .lyrics {

@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 import uvicorn
+from core.lrclib import PAUSE_S, LrclibError, Paced, lrclib_get
 from core.manifest import FileSource, Source, YouTubeMusicSource
 from core.studio_api import JobRequest
 
@@ -25,7 +26,7 @@ from studio.audio import SAMPLE_RATE, fit_headroom, null_test
 from studio.download import source_metadata, video_id_from
 from studio.jobs import Build, JobQueue
 from studio.library import Busy, Package, remove_leftovers, scan
-from studio.lyrics import PAUSE_S, LrclibError, Paced, lookup, lrclib_get
+from studio.lyrics import lookup
 from studio.package import (
     PIPELINE_VERSION,
     build_atomically,

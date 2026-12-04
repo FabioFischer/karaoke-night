@@ -1,14 +1,6 @@
-from importlib import metadata
-
 import pytest
-from studio.lyrics import (
-    USER_AGENT,
-    FoundLyrics,
-    LrclibError,
-    Paced,
-    classify,
-    lookup,
-)
+from core.lrclib import LrclibError
+from studio.lyrics import FoundLyrics, lookup
 
 SYNCED = {"syncedLyrics": "[00:01.00] Line one", "plainLyrics": "Line one"}
 PLAIN = {"syncedLyrics": None, "plainLyrics": "Line one\nLine two"}
@@ -30,14 +22,6 @@ class FakeGet:
 
 def find(get) -> FoundLyrics | None:
     return lookup(get, "Song Title", "Artist Name", "Album Name", 200)
-
-
-def test_classify_in_status_order() -> None:
-    assert classify(None) == "none"
-    assert classify(INSTRUMENTAL | SYNCED) == "instrumental"
-    assert classify(SYNCED) == "synced"
-    assert classify(PLAIN) == "plain"
-    assert classify(EMPTY) == "none"
 
 
 def test_synced_lyrics_go_to_an_lrc_file() -> None:
@@ -118,20 +102,3 @@ def test_get_without_lyrics_still_searches() -> None:
 def test_http_failure_raises(routes) -> None:
     with pytest.raises(LrclibError):
         find(FakeGet(routes))
-
-
-def test_paced_waits_between_requests_only() -> None:
-    waits: list[float] = []
-    paced = Paced(lambda path, params: (200, path), 0.3, sleep=waits.append)
-
-    assert paced("/a", {}) == (200, "/a")
-    assert paced("/b", {}) == (200, "/b")
-
-    assert waits == [0.3]
-
-
-def test_user_agent_names_the_project_and_version() -> None:
-    assert USER_AGENT == (
-        f"karaoke-night/{metadata.version('studio')} "
-        "(https://github.com/FabioFischer/karaoke-night)"
-    )

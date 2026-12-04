@@ -9,6 +9,11 @@ The excerpt is a state inside setup, as a pause is inside playing: a short
 part of the song plays so the singer can try the key, the mutes and the
 volumes. It ends in the setup, never in the results, whoever stops it.
 
+The count is a state inside playing too: the screens count down before the
+first sung line, and a song sung sooner after its start than the count lasts
+plays only once the count had its length. Until then REAPER holds the song
+loaded but stopped, and the position is negative.
+
 The REAPER listener has single slot cmd and ack, so every Player call goes
 through one lock: actions and the position polls never overlap. Removing and
 moving entries take it too, so the session's own entry cannot change under
@@ -35,6 +40,10 @@ DEFAULT_MUTED = ("lead",)
 # The excerpt starts this long before the first sung line, and plays this long.
 EXCERPT_LEAD_S = 3.0
 EXCERPT_S = 20.0
+# The count the screens show before the first sung line: COUNT_S in
+# web/src/session.ts. A song sung sooner after its start plays once the
+# count had its whole length.
+COUNT_S = 4.0
 # The template's tracks (docs/PLAN.md section 5.4): the folder of every stem,
 # and the mics, which the voice volume sets together.
 MUSIC_TRACK = "Music"
@@ -67,7 +76,8 @@ class SessionView:
     entry_id is the song of the session: the first entry in setup, the one
     played in playing and results. paused is only ever true while playing,
     previewing only in setup, while its excerpt plays. position_s is None in
-    setup but during an excerpt. volumes is None until read from REAPER or
+    setup but during an excerpt, and negative while playing until the count
+    lets REAPER play. volumes is None until read from REAPER or
     set. position_at_s is when REAPER reported position_s, in the session's
     clock (time.perf_counter); on a resume, when REAPER's resume returned.
     error and detail are the last failure, cleared by the next action or poll
@@ -88,27 +98,42 @@ class SessionView:
     previewing: bool = False
 
 
-def excerpt_start_s(song: lib.Song) -> float:
-    """EXCERPT_LEAD_S before the first sung line, or the start of a song
-    without synced lyrics or whose lyrics cannot be read. A stamp without
-    text is no sung line.
+def first_sung_line_s(song: lib.Song, unreadable: str) -> float | None:
+    """When the first sung line starts, or None for a song without synced
+    lyrics or whose lyrics cannot be read, which logs a warning ending in
+    unreadable. A stamp without text is no sung line.
     """
     try:
         lyrics = song_lyrics(song)
     # A file it cannot open, or one saved in another encoding than UTF-8.
     except (OSError, UnicodeDecodeError) as error:
         log.warning(
-            "could not read the lyrics of %s, so the excerpt starts at 0: %s",
+            "could not read the lyrics of %s, so %s: %s",
             song.manifest.id,
+            unreadable,
             error,
         )
-        return 0.0
+        return None
     if lyrics.status != "synced":
-        return 0.0
+        return None
     for line in lyrics.lines:
         if line.text:
-            return max(0.0, line.time_s - EXCERPT_LEAD_S)
-    return 0.0
+            return line.time_s
+    return None
+
+
+def excerpt_start_s(song: lib.Song) -> float:
+    """EXCERPT_LEAD_S before the first sung line, or the start of a song
+    without one."""
+    first = first_sung_line_s(song, "the excerpt starts at 0")
+    return 0.0 if first is None else max(0.0, first - EXCERPT_LEAD_S)
+
+
+def lead_in_s(song: lib.Song) -> float:
+    """How long the count runs before REAPER plays: the part of COUNT_S the
+    song has no room for before its first sung line. 0 without one."""
+    first = first_sung_line_s(song, "the song plays without a count")
+    return 0.0 if first is None else max(0.0, COUNT_S - first)
 
 
 def reaper_code(error: ReaperError) -> str:
@@ -156,6 +181,8 @@ class Session:
         # The excerpt's end, and the stems of the song it loaded.
         self._excerpt_end_s = 0.0
         self._excerpt_stems: tuple[str, ...] = ()
+        # While the count runs, when it ends and REAPER plays; None otherwise.
+        self._play_at_s: float | None = None
         # A new song, a new excerpt or close() ends the follower of the
         # previous one.
         self._generation = 0
@@ -254,6 +281,8 @@ class Session:
         with self._lock:
             self._require("playing")
             self._generation += 1
+            # A stop during the count means the song never plays.
+            self._play_at_s = None
             try:
                 self._player.stop()
             except ReaperError as error:
@@ -269,7 +298,7 @@ class Session:
         and the next poll reads the pause.
         """
         with self._lock:
-            self._require("playing")
+            self._require_started()
             if self._paused:
                 raise SessionError("wrong_state", "the song is paused already")
             try:
@@ -285,7 +314,7 @@ class Session:
         returned: the polls keep reading through a pause.
         """
         with self._lock:
-            self._require("playing")
+            self._require_started()
             if not self._paused:
                 raise SessionError("wrong_state", "the song is not paused")
             try:
@@ -423,21 +452,29 @@ class Session:
         return song
 
     def _play(self, entry: Entry, song: lib.Song) -> None:
+        """Play the song, or with a lead-in load it and leave REAPER stopped
+        while the count runs: the position is then negative until the
+        follower plays it at 0 (_poll_count).
+        """
+        lead_in = lead_in_s(song)
         try:
             self._player.load((song.folder / "manifest.json").resolve())
             # Every stem is set, so the mutes of the previous song do not stay.
             for stem in song.manifest.stems:
                 self._player.set_mute(stem, stem in self._muted)
             self._player.transpose(self._key)
-            self._player.play()
+            if not lead_in:
+                self._player.play()
         except ReaperError as error:
             self._raise(error)
         self._generation += 1
+        now = self._clock()
+        self._play_at_s = now + lead_in if lead_in else None
         self._set(
             state="playing",
             entry_id=entry.id,
-            position_s=0.0,
-            position_at_s=self._clock(),
+            position_s=-lead_in if lead_in else 0.0,
+            position_at_s=now,
             duration_s=song.manifest.duration_s,
             paused=False,
             error=None,
@@ -548,6 +585,8 @@ class Session:
         """
         if generation != self._generation or self._state != "playing":
             return False
+        if self._play_at_s is not None:
+            return self._poll_count(self._play_at_s)
         try:
             asked = self._clock()
             position = self._player.position()
@@ -575,6 +614,35 @@ class Session:
             error=None,
             detail=None,
         )
+        return True
+
+    def _poll_count(self, play_at_s: float) -> bool:
+        """Move the count on, and play the song once it ends. The caller
+        holds _lock.
+
+        REAPER stays stopped during the count, which the end of song rule
+        would read as an end, so REAPER is not read. A REAPER error on play
+        goes back to the setup of the same entry, as a failed start does.
+        """
+        now = self._clock()
+        if now < play_at_s:
+            self._set(position_s=now - play_at_s, position_at_s=now)
+            return True
+        self._play_at_s = None
+        try:
+            self._player.play()
+        except ReaperError as error:
+            self._set(
+                state="setup",
+                entry_id=None,
+                position_s=None,
+                position_at_s=None,
+                duration_s=None,
+                error=reaper_code(error),
+                detail=str(error),
+            )
+            return False
+        self._set(position_s=0.0, position_at_s=self._clock(), error=None, detail=None)
         return True
 
     def _read_volumes(self) -> None:
@@ -608,6 +676,12 @@ class Session:
             raise SessionError(
                 "wrong_state", f"the session is in {self._state}, not in {state}"
             )
+
+    def _require_started(self) -> None:
+        """Playing, past the count: REAPER has nothing to pause before it."""
+        self._require("playing")
+        if self._play_at_s is not None:
+            raise SessionError("wrong_state", "the song has not started yet")
 
     def _raise(self, error: ReaperError) -> None:
         code = reaper_code(error)

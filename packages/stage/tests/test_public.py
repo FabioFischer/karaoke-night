@@ -448,6 +448,8 @@ def test_lyrics_that_cannot_be_decoded_publish_as_null(stage, caplog) -> None:
     (stage.library / FIRST / "lyrics.lrc").write_bytes(b"[00:01.00] Caf\xe9\r\n")
     stage.add(FIRST)
     stage.session.start()
+    # The start warned already that the song plays without a count.
+    caplog.clear()
 
     with caplog.at_level(logging.WARNING, logger="stage"):
         stage.publisher.cycle()

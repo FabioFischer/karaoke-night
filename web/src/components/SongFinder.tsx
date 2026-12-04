@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { toApiError, type ApiError, type BadgeStatus, type SearchAnswer, type Song } from '../api'
 import { useCalls } from '../calls'
+import { sortLibrary, type LibraryOrder } from '../library-order'
 import { text } from '../text'
 import { ErrorNote } from './ErrorNote'
 import { SongItem } from './SongItem'
@@ -9,9 +10,17 @@ type Tab = 'search' | 'library'
 /** A result's lyrics badge, pending until the Stage answers. */
 type Badge = BadgeStatus | 'pending'
 
+const ORDERS: { order: LibraryOrder; label: string }[] = [
+  { order: 'title', label: text.finder.orderTitle },
+  { order: 'artist', label: text.finder.orderArtist },
+  { order: 'recent', label: text.finder.orderRecent },
+]
+
 /** Search (library first, then YouTube Music) and the library, each song with its add button. */
 export function SongFinder() {
   const [tab, setTab] = useState<Tab>('search')
+  // Held here, not in the library view, so it outlives a switch of tab.
+  const [order, setOrder] = useState<LibraryOrder>('title')
   return (
     <section className="finder">
       <div className="tabs" role="tablist">
@@ -26,7 +35,7 @@ export function SongFinder() {
       <div hidden={tab !== 'search'}>
         <SearchView />
       </div>
-      {tab === 'library' && <LibraryView />}
+      {tab === 'library' && <LibraryView order={order} onOrder={setOrder} />}
     </section>
   )
 }
@@ -121,7 +130,10 @@ export function SearchView() {
   )
 }
 
-export function LibraryView() {
+export function LibraryView(props: {
+  order: LibraryOrder
+  onOrder: (order: LibraryOrder) => void
+}) {
   const calls = useCalls()
   const [songs, setSongs] = useState<Song[] | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
@@ -139,8 +151,24 @@ export function LibraryView() {
 
   if (error) return <ErrorNote code={error.code} detail={error.detail} />
   if (songs === null) return <p>{text.loading}</p>
+  if (songs.length === 0) return <p className="muted">{text.finder.emptyLibrary}</p>
+  const sorted = sortLibrary(songs, props.order)
   return (
-    <SongList songs={songs} badges={songs.map(libraryBadge)} empty={text.finder.emptyLibrary} />
+    <div className="library">
+      <div className="library-orders">
+        {ORDERS.map(({ order, label }) => (
+          <button
+            key={order}
+            type="button"
+            aria-pressed={props.order === order}
+            onClick={() => props.onOrder(order)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <SongList songs={sorted} badges={sorted.map(libraryBadge)} empty={text.finder.emptyLibrary} />
+    </div>
   )
 }
 

@@ -33,6 +33,10 @@ export const text = {
     noResults: 'Nenhuma música encontrada.',
     offlineNotice: 'Sem internet: só aparecem as músicas que já estão na biblioteca.',
     emptyLibrary: 'A biblioteca está vazia.',
+    /** The library's orders: title A to Z, artist A to Z, newest added first. */
+    orderTitle: 'Título',
+    orderArtist: 'Artista',
+    orderRecent: 'Recentes',
     ready: 'Pronta',
     add: 'Adicionar',
     adding: 'Adicionando...',

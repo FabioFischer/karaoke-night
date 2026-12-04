@@ -4,6 +4,7 @@ import { EntryStatus } from '../components/EntryStatus'
 import { LyricsText } from '../components/LyricsView'
 import { PlaylistItem } from '../components/PlaylistItem'
 import { LibraryView, SearchView } from '../components/SongFinder'
+import type { LibraryOrder } from '../library-order'
 import { currentEntry, formatTime, listedEntries, moveOptions, upcomingEntries } from '../session'
 import { sessionHeadings, text } from '../text'
 import { usePublicState, type PhoneState } from './public-state'
@@ -22,6 +23,8 @@ const NO_LYRICS: Lyrics = { status: 'none', lines: [] }
 /** /karaoke on a phone: three tabs at the bottom (docs/PLAN.md section 5.9). */
 export function PhoneScreen() {
   const [tab, setTab] = useState<Tab>('now')
+  // Held here, not in the library view, so it outlives a switch of tab.
+  const [order, setOrder] = useState<LibraryOrder>('title')
   const { state, loaded, offline } = usePublicState()
 
   return (
@@ -42,7 +45,7 @@ export function PhoneScreen() {
         {tab === 'search' && (
           <section className="phone-search">
             <h2>{text.public.library}</h2>
-            <LibraryView />
+            <LibraryView order={order} onOrder={setOrder} />
           </section>
         )}
       </main>

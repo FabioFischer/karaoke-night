@@ -331,6 +331,22 @@ button:disabled {
   color: var(--accent);
 }
 
+.library {
+  display: grid;
+  gap: 1rem;
+}
+
+/* The library's orders side by side, the chosen one marked as the active tab is. */
+.library-orders {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.library-orders button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .search-form {
   display: flex;
   gap: 0.6rem;

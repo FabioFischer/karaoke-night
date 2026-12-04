@@ -19,6 +19,11 @@ export interface Song {
   song_id: string | null
   /** A library song's, from its manifest; null for a result not in the library, absent from an older Stage. */
   lyrics?: LyricsStatus | null
+  /**
+   * When a library song entered the library, as `YYYY-MM-DDTHH:MM:SSZ`; null
+   * for a result not in the library, absent from an older Stage.
+   */
+  added_at?: string | null
 }
 
 export type EntryState =

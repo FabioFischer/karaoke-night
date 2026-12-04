@@ -665,6 +665,27 @@ button:disabled {
   text-align: center;
 }
 
+/* The count before the first sung line: a big number over the empty top of the lyrics, read from across the room. */
+.lyrics-frame {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+}
+
+.countdown {
+  position: absolute;
+  inset: 0 0 auto;
+  margin: 0;
+  padding-top: 6svh;
+  color: var(--accent);
+  font-size: 9rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  text-align: center;
+  pointer-events: none;
+}
+
 .playing-bar {
   display: flex;
   flex-wrap: wrap;

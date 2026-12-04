@@ -1,4 +1,9 @@
-import type { Entry, Session } from './api'
+import type { Entry, Lyrics, Session } from './api'
+
+// The count before the first sung line, one step a second: COUNT_S in
+// packages/stage/src/stage/session.py, which plays a song sung sooner only
+// once the count had its length.
+const COUNT_S = 4
 
 /** What the playlist helpers read: the Stage's own state, or the snapshot a phone sees. */
 export interface PlaylistView {
@@ -44,6 +49,22 @@ export function moveOptions(state: PlaylistView, entryId: string): MoveOptions |
   const index = state.playlist.findIndex((entry) => entry.id === entryId)
   if (index === -1 || index <= current) return null
   return { up: index > current + 1, down: index < state.playlist.length - 1 }
+}
+
+/**
+ * The step of the count at the position, COUNT_S down to 1, while the first
+ * sung line is at most COUNT_S seconds ahead; null otherwise. Only synced
+ * lyrics count, and a stamp without text is no sung line (docs/PLAN.md
+ * section 5.7). Before a song sung within COUNT_S of its start the
+ * position is negative.
+ */
+export function countdownStep(lyrics: Lyrics, position: number | null): number | null {
+  if (lyrics.status !== 'synced' || position === null) return null
+  const first = lyrics.lines.find((line) => line.time_s !== null && line.text !== '')
+  if (first === undefined || first.time_s === null) return null
+  const remaining = first.time_s - position
+  if (remaining <= 0 || remaining > COUNT_S) return null
+  return Math.ceil(remaining)
 }
 
 /** m:ss, or an empty string for an unknown time. */

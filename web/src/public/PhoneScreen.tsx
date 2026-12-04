@@ -124,6 +124,7 @@ function NowPlaying({ state }: { state: PhoneState }) {
         lyrics={state.lyrics ?? NO_LYRICS}
         position={position}
         duration={state.session.duration_s}
+        countdown
       />
     </div>
   )

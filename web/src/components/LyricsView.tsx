@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, toApiError, type ApiError, type Lyrics, type LyricsLine } from '../api'
+import { countdownStep } from '../session'
 import { text } from '../text'
 import { ErrorNote } from './ErrorNote'
 
@@ -7,10 +8,12 @@ interface Props {
   songId: string | null
   position: number | null
   duration: number | null
+  /** Whether the count before the first sung line shows: while the song plays, not in its excerpt. */
+  countdown: boolean
 }
 
 /** The lyrics of the song playing, filling the main area. */
-export function LyricsView({ songId, position, duration }: Props) {
+export function LyricsView({ songId, position, duration, countdown }: Props) {
   const [lyrics, setLyrics] = useState<Lyrics | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
 
@@ -38,12 +41,17 @@ export function LyricsView({ songId, position, duration }: Props) {
     )
   }
   if (lyrics === null) return <div className="lyrics lyrics-message" />
-  return <LyricsText lyrics={lyrics} position={position} duration={duration} />
+  return <LyricsText lyrics={lyrics} position={position} duration={duration} countdown={countdown} />
 }
 
 /** Lyrics already at hand, following the position: line by line when synced. */
-export function LyricsText(props: { lyrics: Lyrics; position: number | null; duration: number | null }) {
-  const { lyrics, position, duration } = props
+export function LyricsText(props: {
+  lyrics: Lyrics
+  position: number | null
+  duration: number | null
+  countdown: boolean
+}) {
+  const { lyrics, position, duration, countdown } = props
   if (lyrics.status === 'none' || lyrics.lines.length === 0) {
     return (
       <div className="lyrics lyrics-message">
@@ -51,7 +59,16 @@ export function LyricsText(props: { lyrics: Lyrics; position: number | null; dur
       </div>
     )
   }
-  if (lyrics.status === 'synced') return <SyncedLyrics lines={lyrics.lines} position={position} />
+  if (lyrics.status === 'synced') {
+    const step = countdown ? countdownStep(lyrics, position) : null
+    return (
+      <div className="lyrics-frame">
+        <SyncedLyrics lines={lyrics.lines} position={position} />
+        {/* Over the empty top of the lyrics, so the lines never move when it shows. */}
+        {step !== null && <p className="countdown">{step}</p>}
+      </div>
+    )
+  }
   return <UnsyncedLyrics lines={lyrics.lines} position={position} duration={duration} />
 }
 

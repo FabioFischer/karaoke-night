@@ -117,8 +117,34 @@ def test_a_library_match_is_a_ready_result_with_what_its_manifest_holds(
             duration_s=245.3,
             thumbnail_url=None,
             song_id=FIRST,
+            lyrics="none",
         )
     ]
+
+
+@pytest.mark.parametrize(
+    ("lyrics", "status"),
+    [
+        ({"provider": "lrclib", "file": "lyrics.lrc", "synced": True}, "synced"),
+        ({"provider": "lrclib", "file": "lyrics.txt", "synced": False}, "plain"),
+        (None, "none"),
+    ],
+    ids=["synced", "plain", "none"],
+)
+def test_a_library_result_carries_its_lyrics_from_the_manifest(
+    local_library, lyrics, status
+) -> None:
+    local_library.add(FIRST, "First Song", "First Artist", lyrics=lyrics)
+
+    (result,) = search.library_results(local_library.path)
+
+    assert result.lyrics == status
+
+
+def test_an_online_result_carries_no_lyrics_status(local_library) -> None:
+    found = find("song", local_library, ytmusic=answers([ytmusic_song("YYYYYYYYYYY")]))
+
+    assert [result.lyrics for result in found.results] == [None]
 
 
 @pytest.mark.parametrize(
@@ -196,6 +222,7 @@ def test_library_matches_come_before_youtube_music_results(local_library) -> Non
             video_id="AAAAAAAAAAA",
             duration_s=245.3,
             song_id=FIRST,
+            lyrics="none",
         ),
         Result(
             title="First Song",

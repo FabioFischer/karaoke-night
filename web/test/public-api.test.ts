@@ -257,3 +257,61 @@ describe('the snapshot', () => {
     expect(await publicApi.state()).toBeNull()
   })
 })
+
+describe('the lyrics badges of a search', () => {
+  const OTHER: Song = { ...SONG, title: 'Other Song', album: 'Other Album', duration_s: null }
+
+  it('leaves one request with the lookup fields of each song and answers their statuses', async () => {
+    const bodies: unknown[] = []
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') return json(200, { ok: true, statuses: ['plain', 'none'] })
+      bodies.push(JSON.parse(String(init.body)))
+      return json(202, { id: 'r1' })
+    })
+    const outcome = settle(publicApi.lyrics([SONG, OTHER]))
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(bodies).toEqual([
+      {
+        op: 'lyrics',
+        songs: [
+          { title: 'Placeholder Song', artist: 'Placeholder Artist', album: null, duration_s: 200 },
+          { title: 'Other Song', artist: 'Placeholder Artist', album: 'Other Album', duration_s: null },
+        ],
+      },
+    ])
+    expect(outcome).toMatchObject({ done: true, value: ['plain', 'none'] })
+  })
+
+  it('settles each song with its own status, all at once', async () => {
+    const third: Song = { ...SONG, title: 'Third Song' }
+    stubRequests([() => json(200, { ok: true, statuses: ['plain', 'none', 'synced'] })])
+    const outcomes = publicApi.lyricsStatuses([SONG, OTHER, third]).map(settle)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(outcomes.map((outcome) => outcome.value)).toEqual(['plain', 'none', 'synced'])
+  })
+
+  it('answers unknown for every song once the phone gives up on the answer', async () => {
+    stubRequests([])
+    const outcome = settle(publicApi.lyrics([SONG, OTHER]))
+    await vi.advanceTimersByTimeAsync(14_999)
+    expect(outcome.done).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(outcome).toMatchObject({ done: true, value: ['unknown', 'unknown'] })
+  })
+
+  it('answers unknown for every song when the Stage refuses the request', async () => {
+    stubRequests([() => json(200, { ok: false, error: 'expired' })])
+    const outcome = settle(publicApi.lyrics([SONG]))
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(outcome).toMatchObject({ done: true, value: ['unknown'] })
+  })
+
+  it('answers unknown for every song when the request cannot be left', async () => {
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('Failed to fetch')
+    })
+    const outcome = settle(publicApi.lyrics([SONG]))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(outcome).toMatchObject({ done: true, value: ['unknown'] })
+  })
+})

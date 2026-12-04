@@ -395,6 +395,17 @@ button:disabled {
   color: var(--text-muted);
 }
 
+.lyrics-badge {
+  width: 1em;
+  height: 1em;
+  margin-left: 0.4em;
+  vertical-align: -0.1em;
+  fill: none;
+  stroke: var(--error);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
 .song-item-text > .ready-mark {
   justify-self: start;
   padding: 0 0.5rem;

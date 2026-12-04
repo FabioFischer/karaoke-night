@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Literal
 
 import yt_dlp
-from core.manifest import YouTubeMusicSource
+from core.manifest import Manifest, YouTubeMusicSource
 from ytmusicapi import YTMusic
 
 from stage import library as lib
@@ -23,6 +23,7 @@ ONLINE_LIMIT = 10
 OFFLINE_NOTICE = "could not search online; only songs already in the library are listed"
 
 Origin = Literal["library", "ytmusic", "yt-dlp"]
+LyricsStatus = Literal["synced", "plain", "none"]
 Client = Callable[[str], list[dict]]
 """Takes the query and returns the raw results of one online source."""
 
@@ -31,7 +32,9 @@ Client = Callable[[str], list[dict]]
 class Result:
     """What POST /jobs of the Studio needs and what the search list shows.
 
-    song_id is set when the song is in the library.
+    song_id and lyrics, from the manifest, are set when the song is in the
+    library. A result not in the library gets its lyrics status from LRCLIB
+    apart (stage.lyrics_check).
     """
 
     title: str
@@ -42,6 +45,7 @@ class Result:
     duration_s: float | None = None
     thumbnail_url: str | None = None
     song_id: str | None = None
+    lyrics: LyricsStatus | None = None
 
 
 @dataclass(frozen=True)
@@ -157,7 +161,14 @@ def from_library(song_id: str, song: lib.Song) -> Result:
         video_id=source.video_id if isinstance(source, YouTubeMusicSource) else None,
         duration_s=manifest.duration_s,
         song_id=song_id,
+        lyrics=_lyrics_status(manifest),
     )
+
+
+def _lyrics_status(manifest: Manifest) -> LyricsStatus:
+    if manifest.lyrics is None:
+        return "none"
+    return "synced" if manifest.lyrics.synced else "plain"
 
 
 def _from_ytmusic(song: dict) -> Result:

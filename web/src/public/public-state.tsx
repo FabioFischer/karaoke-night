@@ -115,6 +115,7 @@ export function PublicStateProvider({ children }: { children: ReactNode }) {
   const calls = {
     search: publicApi.search,
     library: publicApi.library,
+    lyricsStatuses: publicApi.lyricsStatuses,
     add: publicApi.add,
     remove: publicApi.remove,
     move: publicApi.move,

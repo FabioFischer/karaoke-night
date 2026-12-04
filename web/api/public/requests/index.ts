@@ -6,11 +6,17 @@
 import { invalidRequest, storeUnavailable, uncachedJson } from '../../../server/responses.js'
 import { StoreError, command, keys } from '../../../server/store.js'
 
+// The most songs a lyrics request may ask for: the online results of a search,
+// ONLINE_LIMIT in packages/stage/src/stage/search.py. Also MAX_LYRICS_SONGS in
+// packages/stage/src/stage/public.py.
+const MAX_LYRICS_SONGS = 10
+
 type PublicRequest =
   | { op: 'add'; song: object }
   | { op: 'remove'; entry_id: string }
   | { op: 'move'; entry_id: string; by: -1 | 1 }
   | { op: 'search'; q: string }
+  | { op: 'lyrics'; songs: object[] }
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -26,6 +32,14 @@ function readRequest(body: unknown): PublicRequest | null {
     return { op: 'move', entry_id: body.entry_id, by: body.by }
   }
   if (body.op === 'search' && typeof body.q === 'string') return { op: 'search', q: body.q }
+  if (
+    body.op === 'lyrics' &&
+    Array.isArray(body.songs) &&
+    body.songs.length <= MAX_LYRICS_SONGS &&
+    body.songs.every(isObject)
+  ) {
+    return { op: 'lyrics', songs: body.songs }
+  }
   return null
 }
 

@@ -1,5 +1,12 @@
 import { createContext, useContext, useState } from 'react'
-import { toApiError, type ApiError, type MoveBy, type SearchAnswer, type Song } from './api'
+import {
+  toApiError,
+  type ApiError,
+  type BadgeStatus,
+  type MoveBy,
+  type SearchAnswer,
+  type Song,
+} from './api'
 
 /**
  * How the shared components reach the Stage. The TV calls the Stage API
@@ -9,6 +16,12 @@ import { toApiError, type ApiError, type MoveBy, type SearchAnswer, type Song } 
 export interface StageCalls {
   search: (query: string) => Promise<SearchAnswer>
   library: () => Promise<{ songs: Song[] }>
+  /**
+   * The lyrics badge of each song, in its order, for results not in the
+   * library. Each promise settles on its own and never fails; signal gives
+   * up on the ones not asked yet.
+   */
+  lyricsStatuses: (songs: Song[], signal: AbortSignal) => Promise<BadgeStatus>[]
   add: (song: Song) => Promise<unknown>
   remove: (entryId: string) => Promise<unknown>
   move: (entryId: string, by: MoveBy) => Promise<unknown>

@@ -13,6 +13,7 @@ import uvicorn
 from stage import library as lib
 from stage import search
 from stage.client import StudioClient, StudioError
+from stage.lyrics_check import lrclib_checker
 from stage.player import Player, ReaperError, ReaperPlayer
 from stage.playlist import Playlist
 from stage.public import Publisher, RequestReader, StoreClock
@@ -364,23 +365,28 @@ def serve(args: argparse.Namespace, http: httpx2.Client | None) -> int:
             "they are read again when a song starts",
             file=sys.stderr,
         )
+    lyrics = lrclib_checker()
     public = []
     if store is not None:
         # The session times its positions on the store clock's local clock.
         clock = StoreClock(store)
         public = [
             Publisher(store, clock, args.library, playlist, session),
-            RequestReader(store, clock, playlist, session, find),
+            RequestReader(store, clock, playlist, session, find, lyrics),
         ]
     playlist.start()
+    lyrics.start()
     for worker in public:
         worker.start()
     try:
-        app = create_app(args.library, playlist, session, web=web, find=find)
+        app = create_app(
+            args.library, playlist, session, web=web, find=find, lyrics=lyrics
+        )
         run_server(app, HOST, args.port)
     finally:
         for worker in public:
             worker.stop()
+        lyrics.stop()
         playlist.stop()
         session.close()
         player.close()

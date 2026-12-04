@@ -4,6 +4,7 @@ import threading
 import time
 
 import pytest
+from stage.lyrics_check import LyricsChecker, LyricsQuery
 from stage.player import ReaperUnreachable
 from stage.playlist import Playlist
 from stage.public import Publisher, RequestReader, StoreClock
@@ -73,7 +74,7 @@ def stage(packages, player, store) -> Stage:
     return Stage(packages, player, store)
 
 
-def song_json(song_id: str, title: str, duration_s: float) -> dict:
+def song_json(song_id: str, title: str, duration_s: float, lyrics: str) -> dict:
     return {
         "title": title,
         "artist": "Artist Name",
@@ -83,6 +84,7 @@ def song_json(song_id: str, title: str, duration_s: float) -> dict:
         "duration_s": duration_s,
         "thumbnail_url": None,
         "song_id": song_id,
+        "lyrics": lyrics,
     }
 
 
@@ -133,7 +135,7 @@ def test_a_playing_snapshot_carries_the_anchor_and_the_lyrics(stage) -> None:
                 "step": None,
                 "progress": None,
                 "error": None,
-                "song": song_json(FIRST, "First Song", 200.0),
+                "song": song_json(FIRST, "First Song", 200.0, "synced"),
             },
             {
                 "id": second.id,
@@ -141,7 +143,7 @@ def test_a_playing_snapshot_carries_the_anchor_and_the_lyrics(stage) -> None:
                 "step": None,
                 "progress": None,
                 "error": None,
-                "song": song_json(SECOND, "Second Song", 180.0),
+                "song": song_json(SECOND, "Second Song", 180.0, "none"),
             },
         ],
         "lyrics": {
@@ -516,8 +518,8 @@ def test_the_library_is_published_at_start(stage) -> None:
     assert stage.store.json("karaoke:library") == {
         "published_at_ms": STORE_START_MS,
         "songs": [
-            song_json(FIRST, "First Song", 200.0),
-            song_json(SECOND, "Second Song", 180.0),
+            song_json(FIRST, "First Song", 200.0, "synced"),
+            song_json(SECOND, "Second Song", 180.0, "none"),
         ],
     }
 
@@ -571,6 +573,20 @@ def test_the_publisher_thread_publishes_and_stops(stage) -> None:
 # The request reader.
 
 
+class FakeLrclib:
+    """LRCLIB's get: the /api/get reply of each track, else 404, and no hits."""
+
+    def __init__(self) -> None:
+        self.records: dict[str, tuple[int, object]] = {}
+        self.asked: list[str] = []
+
+    def __call__(self, path: str, params: dict):
+        if path == "/api/search":
+            return 200, []
+        self.asked.append(params["track_name"])
+        return self.records.get(params["track_name"], (404, None))
+
+
 class Reader:
     """The request reader over a Stage, with a search the test controls."""
 
@@ -581,12 +597,15 @@ class Reader:
         self.found = Found([])
         self.release = threading.Event()
         self.release.set()
+        self.lrclib = FakeLrclib()
+        self.checker = LyricsChecker(self.lrclib, clock=stage.clock)
         self.reader = RequestReader(
             stage.store.client(),
             stage.store_clock,
             stage.playlist,
             stage.session,
             self.find,
+            self.checker,
         )
         # The first cycle only clears the requests left from before.
         self.reader.cycle()
@@ -607,8 +626,10 @@ class Reader:
         )
 
     def run(self) -> None:
-        """One cycle, then every search it started."""
+        """One cycle, its lyrics lookups, then every search and badge it started."""
         self.reader.cycle()
+        while self.checker.step():
+            pass
         self.reader.close()
 
     def answer(self, request_id: str) -> dict:
@@ -629,7 +650,12 @@ def test_the_first_cycle_deletes_the_requests_left_from_before(stage) -> None:
         json.dumps({"id": "old", "op": "add", "song": library_result(FIRST)})
     ]
     reader = RequestReader(
-        stage.store.client(), stage.store_clock, stage.playlist, stage.session, None
+        stage.store.client(),
+        stage.store_clock,
+        stage.playlist,
+        stage.session,
+        None,
+        None,
     )
 
     reader.cycle()
@@ -643,7 +669,12 @@ def test_the_first_cycle_deletes_the_requests_left_from_before(stage) -> None:
 def test_no_request_is_read_until_the_old_ones_are_deleted(stage) -> None:
     stage.store.down = True
     reader = RequestReader(
-        stage.store.client(), stage.store_clock, stage.playlist, stage.session, None
+        stage.store.client(),
+        stage.store_clock,
+        stage.playlist,
+        stage.session,
+        None,
+        None,
     )
     reader.cycle()
     stage.store.down = False
@@ -810,6 +841,7 @@ def test_a_search_answers_the_results(reader) -> None:
                 "duration_s": None,
                 "thumbnail_url": None,
                 "song_id": None,
+                "lyrics": None,
             }
         ],
         "notice": None,
@@ -842,6 +874,83 @@ def test_a_slow_search_does_not_hold_the_requests_behind_it(reader, stage) -> No
     assert reader.answer("r1")["ok"] is True
 
 
+def lookup_fields(title: str, **fields) -> dict:
+    return {"title": title, "artist": "Artist Name", **fields}
+
+
+def test_a_lyrics_request_answers_each_status_in_order(reader) -> None:
+    reader.lrclib.records = {
+        "Synced": (200, {"syncedLyrics": "[00:01.00] Line"}),
+        "Plain": (200, {"plainLyrics": "Line"}),
+    }
+    songs = [
+        lookup_fields("Plain", album="Album Name", duration_s=200.4),
+        lookup_fields("Missing", album=None, duration_s=None),
+        lookup_fields("Synced"),
+    ]
+    reader.send({"id": "r1", "op": "lyrics", "songs": songs})
+
+    reader.run()
+
+    assert reader.lrclib.asked == ["Plain", "Missing", "Synced"]
+    assert reader.answer("r1") == {"ok": True, "statuses": ["plain", "none", "synced"]}
+    assert reader.store.expiry["karaoke:answer:r1"] == 120
+
+
+def test_a_lyrics_request_does_not_hold_the_requests_behind_it(reader, stage) -> None:
+    reader.send(
+        {"id": "r1", "op": "lyrics", "songs": [lookup_fields("Slow")]},
+        {"id": "r2", "op": "add", "song": library_result(FIRST)},
+    )
+
+    reader.reader.cycle()
+
+    assert reader.answer("r2")["ok"] is True
+    assert "karaoke:answer:r1" not in reader.store.values
+    reader.checker.step()
+    reader.reader.close()
+    assert reader.answer("r1") == {"ok": True, "statuses": ["none"]}
+
+
+def test_a_lyrics_request_taken_10_s_after_it_was_sent_waits_for_nothing(
+    reader,
+) -> None:
+    reader.lrclib.records["Known"] = (200, {"plainLyrics": "Line"})
+    reader.checker.ask([LyricsQuery("Known", "Artist Name")], 10.0)
+    reader.checker.step()
+    at_ms = reader.store.now_ms - 10_000
+    songs = [lookup_fields("Known"), lookup_fields("New")]
+    reader.send({"id": "r2", "op": "lyrics", "songs": songs, "at_ms": at_ms})
+
+    # The fake clock never moves a real wait on, which would take 10 s.
+    started = time.monotonic()
+    reader.reader.cycle()
+    reader.reader.close()
+
+    assert time.monotonic() - started < 1.0
+    assert reader.answer("r2") == {"ok": True, "statuses": ["plain", "unknown"]}
+    assert reader.lrclib.asked == ["Known"]
+
+
+def test_a_lyrics_request_of_10_songs_is_answered(reader) -> None:
+    songs = [lookup_fields(f"Song {number}") for number in range(10)]
+    reader.send({"id": "r1", "op": "lyrics", "songs": songs})
+
+    reader.run()
+
+    assert reader.answer("r1") == {"ok": True, "statuses": ["none"] * 10}
+
+
+def test_a_lyrics_request_of_more_than_10_songs_is_invalid(reader) -> None:
+    songs = [lookup_fields(f"Song {number}") for number in range(11)]
+    reader.send({"id": "r1", "op": "lyrics", "songs": songs})
+
+    reader.run()
+
+    assert reader.answer("r1") == {"ok": False, "error": "invalid_request"}
+    assert reader.lrclib.asked == []
+
+
 @pytest.mark.parametrize(
     "request_",
     [
@@ -854,6 +963,10 @@ def test_a_slow_search_does_not_hold_the_requests_behind_it(reader, stage) -> No
         {"id": "r1", "op": "remove", "entry_id": 7},
         {"id": "r1", "op": "search"},
         {"id": "r1", "op": "search", "q": ["words"]},
+        {"id": "r1", "op": "lyrics"},
+        {"id": "r1", "op": "lyrics", "songs": {"title": "T", "artist": "A"}},
+        {"id": "r1", "op": "lyrics", "songs": [{"title": "T"}]},
+        {"id": "r1", "op": "lyrics", "songs": ["a song"]},
         {"id": "r1", "op": "search", "q": "words", "at_ms": None},
         {"id": "r1", "op": "search", "q": "words", "at_ms": "1700000000000"},
         {"id": "r1", "op": "search", "q": "words", "at_ms": True},
@@ -929,6 +1042,7 @@ def test_a_search_that_breaks_is_logged_and_answers_nothing(reader, caplog) -> N
         reader.stage.playlist,
         reader.stage.session,
         broken,
+        reader.checker,
     )
     reader.reader.cycle()
     reader.send({"id": "r1", "op": "search", "q": "words"})

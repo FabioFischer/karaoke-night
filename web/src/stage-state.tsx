@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, type StageState } from './api'
 import { CallsContext } from './calls'
+import { lyricsOneByOne } from './lyrics-badges'
 
 const POLL_MS = 250
 
@@ -71,6 +72,7 @@ export function StageStateProvider({ children }: { children: ReactNode }) {
   const calls = {
     search: api.search,
     library: api.library,
+    lyricsStatuses: lyricsOneByOne,
     add: api.add,
     remove: api.remove,
     move: api.move,

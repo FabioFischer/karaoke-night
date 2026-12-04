@@ -187,6 +187,33 @@ def test_the_anchor_of_a_count_is_its_negative_position(stage) -> None:
     }
 
 
+def test_the_anchor_of_the_play_after_a_count_is_published_at_once(stage) -> None:
+    """REAPER plays on the first position read after the count ends: the
+    phone takes the real start without waiting for the refresh, and the
+    reads during the count publish nothing new."""
+    stage.packages.add(EARLY, duration_s=200.0, lyrics="[00:02.00] Line one\r\n")
+    stage.add(EARLY)
+    stage.tick(5.0)
+    stage.session.start()
+    stage.publisher.cycle()
+    stage.tick(0.5)
+    stage.session.poll()
+    stage.publisher.cycle()
+    assert stage.snapshot()["published_at_ms"] == STORE_START_MS + 5_000
+
+    stage.tick(1.7)
+    stage.session.poll()
+    stage.tick(0.3)
+    stage.publisher.cycle()
+
+    snapshot = stage.snapshot()
+    assert snapshot["published_at_ms"] == STORE_START_MS + 7_500
+    assert snapshot["session"]["anchor"] == {
+        "position_s": 0.0,
+        "at_ms": STORE_START_MS + 7_200,
+    }
+
+
 def round_trips(stage, *seconds: float) -> None:
     """Each TIME takes the next of seconds by the Stage's clock; the store's
     clock stands still meanwhile."""

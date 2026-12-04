@@ -36,6 +36,11 @@ describe('by title', () => {
       'Zé Artist',
     ])
   })
+
+  it('puts numbers in natural order', () => {
+    const songs = [song('10 Coisas', 'A'), song('2 Coisas', 'A'), song('1 Coisa', 'A')]
+    expect(titles(sortLibrary(songs, 'title'))).toEqual(['1 Coisa', '2 Coisas', '10 Coisas'])
+  })
 })
 
 describe('by artist', () => {
@@ -48,26 +53,36 @@ describe('by artist', () => {
     ]
     expect(titles(sortLibrary(songs, 'artist'))).toEqual(['Any', 'First', 'Second', 'Only'])
   })
+
+  it('puts numbers in natural order', () => {
+    const songs = [song('Ten', '10 Artist'), song('Two', '2 Artist')]
+    expect(titles(sortLibrary(songs, 'artist'))).toEqual(['Two', 'Ten'])
+  })
 })
 
 describe('by date added', () => {
-  it('puts the newest first, ties by title', () => {
+  it('puts the newest first, ties by title, not by artist', () => {
     const songs = [
       song('Older', 'A', '2026-11-28T20:00:00Z'),
-      song('Tied B', 'A', '2026-11-29T10:00:00Z'),
+      song('Tied B', 'Ana Artist', '2026-11-29T10:00:00Z'),
       song('Newest', 'A', '2026-12-04T22:15:00Z'),
-      song('tied a', 'A', '2026-11-29T10:00:00Z'),
+      song('tied a', 'Zé Artist', '2026-11-29T10:00:00Z'),
     ]
     expect(titles(sortLibrary(songs, 'recent'))).toEqual(['Newest', 'tied a', 'Tied B', 'Older'])
   })
 
-  it('puts the songs without a date last, by title', () => {
+  it('puts the songs without a date last, by title, not by artist', () => {
     const songs = [
-      song('Zulu', 'A', null),
+      song('Zulu', 'Ana Artist', null),
       song('Dated', 'A', '2026-11-28T20:00:00Z'),
-      song('Alfa', 'A'),
+      song('Alfa', 'Zé Artist'),
     ]
     expect(titles(sortLibrary(songs, 'recent'))).toEqual(['Dated', 'Alfa', 'Zulu'])
+  })
+
+  it('takes a date it cannot read as no date', () => {
+    const songs = [song('Broken', 'A', 'not a date'), song('Dated', 'A', '2026-11-28T20:00:00Z')]
+    expect(titles(sortLibrary(songs, 'recent'))).toEqual(['Dated', 'Broken'])
   })
 })
 

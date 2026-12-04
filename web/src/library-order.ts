@@ -4,8 +4,9 @@ import type { Song } from './api'
 
 export type LibraryOrder = 'title' | 'artist' | 'recent'
 
-// Case and accents ignored, as the search ignores them.
-const collator = new Intl.Collator('pt-BR', { sensitivity: 'base' })
+// Case and accents ignored, as the search ignores them; numbers in natural
+// order, so "2 Songs" comes before "10 Songs".
+const collator = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true })
 
 function byTitle(a: Song, b: Song): number {
   return collator.compare(a.title, b.title) || collator.compare(a.artist, b.artist)

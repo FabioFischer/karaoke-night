@@ -121,7 +121,8 @@ While the Stage server runs, anyone with the link `https://<your Vercel domain>/
   - pause, volumes and playlist reordering, on the TV and on phones (done)
   - pre-performance excerpt to try the key, the stems and the volumes before singing (done)
   - two singers with roles (lead or backing), and lyrics split the same way
-  - melody analysis: pitch correction that follows the song's key, and scoring against the original melody
+  - melody analysis (done), for scoring against the original melody after the song, in any octave
+  - a countdown before the first sung line, a lyrics badge on search results, and library sorting
   - joining the public page with a QR code on the TV
   - recorded performances with share links
   - song suggestions and playlist import

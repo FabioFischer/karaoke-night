@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactElement } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
 import type { SessionState, StageState } from './api'
+import { LibraryOrderProvider } from './components/SongFinder'
 import { HomeScreen } from './screens/HomeScreen'
 import { ResultsScreen } from './screens/ResultsScreen'
 import { StageScreen } from './screens/StageScreen'
@@ -17,12 +18,14 @@ function App() {
       <StageStateProvider>
         <SessionFollower />
         <OfflineBanner />
-        <Routes>
-          <Route path={HOME} element={<WithState screen={HomeScreen} />} />
-          <Route path={STAGE} element={<WithState screen={StageScreen} />} />
-          <Route path={RESULTS} element={<WithState screen={ResultsScreen} />} />
-          <Route path="*" element={<Navigate to={HOME} replace />} />
-        </Routes>
+        <LibraryOrderProvider>
+          <Routes>
+            <Route path={HOME} element={<WithState screen={HomeScreen} />} />
+            <Route path={STAGE} element={<WithState screen={StageScreen} />} />
+            <Route path={RESULTS} element={<WithState screen={ResultsScreen} />} />
+            <Route path="*" element={<Navigate to={HOME} replace />} />
+          </Routes>
+        </LibraryOrderProvider>
       </StageStateProvider>
     </BrowserRouter>
   )

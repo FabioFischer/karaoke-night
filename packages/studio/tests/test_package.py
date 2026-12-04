@@ -113,6 +113,18 @@ def test_written_package_is_pipeline_version_3_with_its_melody(
     assert b"\r" not in raw
 
 
+def test_written_package_is_added_when_it_is_created(
+    tmp_path: Path, mix, fake_separator
+) -> None:
+    manifest = write_test_package(tmp_path, mix, fake_separator())
+
+    loaded = Manifest.load(tmp_path / "manifest.json")
+
+    assert manifest.added_at is not None
+    assert manifest.added_at == manifest.created_at
+    assert loaded.added_at == loaded.created_at
+
+
 def test_written_package_records_the_lyrics(
     tmp_path: Path, mix, fake_separator
 ) -> None:

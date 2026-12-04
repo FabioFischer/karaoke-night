@@ -99,6 +99,9 @@ class Manifest(_Model):
     melody: Melody | None = None
     models: Models
     created_at: UtcSeconds
+    # When the song entered the library. created_at changes on every analyze,
+    # so it cannot tell; absent in a package processed before this field.
+    added_at: UtcSeconds | None = None
 
     @classmethod
     def load(cls, path: Path) -> Self:

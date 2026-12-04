@@ -22,9 +22,14 @@ BUSY = "a file of the song is open; it stays as it is"
 
 
 def make_package(
-    library: Path, title: str, video_id: str, pipeline_version: int = 1
+    library: Path,
+    title: str,
+    video_id: str,
+    pipeline_version: int = 1,
+    added_at: datetime | None = None,
 ) -> Path:
-    """A package as an older Studio wrote it: real stems, lyrics with an offset."""
+    """A package as an older Studio wrote it: real stems, lyrics with an offset,
+    and no added_at unless given."""
     folder = library / song_id(title, "Artist Name", video_id)
     folder.mkdir(parents=True)
     n = int(SECONDS * SAMPLE_RATE)
@@ -48,6 +53,7 @@ def make_package(
     update = {
         "pipeline_version": pipeline_version,
         "created_at": OLD,
+        "added_at": added_at,
         "lyrics": manifest.lyrics.model_copy(update={"offset_ms": 250}),
     }
     if pipeline_version == 1:
@@ -129,12 +135,39 @@ def test_every_package_of_an_older_version_is_analyzed(
         assert (folder / "melody.json").read_bytes().decode("utf-8").count("\r") == 0
         assert json.loads((folder / "melody.json").read_bytes()) == melody_of(SECONDS)
     manifest = Manifest.load(first / "manifest.json")
-    unchanged = {"pipeline_version", "melody", "created_at"}
-    assert manifest.model_dump(exclude=unchanged) == old.model_dump(exclude=unchanged)
+    changed = {"pipeline_version", "melody", "created_at", "added_at"}
+    assert manifest.model_dump(exclude=changed) == old.model_dump(exclude=changed)
+    assert old.added_at is None
+    assert manifest.added_at == OLD
     assert manifest.lyrics.offset_ms == 250
     for name in ("track_pitch", "extract_notes"):
         calls = [c for c in fake_tools.analysis.calls if c[0] == name]
         assert [call[3] for call in calls] == [Path("models"), Path("models")]
+
+
+def test_a_package_keeps_the_date_it_was_added(library: Path, tools) -> None:
+    added = datetime(2026, 10, 1, 18, 30, tzinfo=UTC)
+    folder = make_package(library, "Song Title", "XXXXXXXXXXX", added_at=added)
+    old = Manifest.load(folder / "manifest.json")
+
+    assert run(tools, library) == 0
+
+    manifest = Manifest.load(folder / "manifest.json")
+    assert manifest.added_at == added
+    assert manifest.created_at > OLD
+    changed = {"pipeline_version", "melody", "created_at"}
+    assert manifest.model_dump(exclude=changed) == old.model_dump(exclude=changed)
+
+
+def test_a_second_analyze_keeps_the_date_the_first_one_filled_in(
+    library: Path, tools
+) -> None:
+    folder = make_package(library, "Song Title", "XXXXXXXXXXX")
+    assert run(tools, library) == 0
+
+    assert run(tools, library, folder.name) == 0
+
+    assert Manifest.load(folder / "manifest.json").added_at == OLD
 
 
 def test_ids_given_are_analyzed_whatever_their_version(

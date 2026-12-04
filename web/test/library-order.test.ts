@@ -80,9 +80,13 @@ describe('by date added', () => {
     expect(titles(sortLibrary(songs, 'recent'))).toEqual(['Dated', 'Alfa', 'Zulu'])
   })
 
-  it('takes a date it cannot read as no date', () => {
-    const songs = [song('Broken', 'A', 'not a date'), song('Dated', 'A', '2026-11-28T20:00:00Z')]
-    expect(titles(sortLibrary(songs, 'recent'))).toEqual(['Dated', 'Broken'])
+  it('takes a date it cannot read as no date, among the undated by title', () => {
+    const songs = [
+      song('Broken', 'A', 'not a date'),
+      song('Dated', 'A', '2026-11-28T20:00:00Z'),
+      song('Alfa', 'A', null),
+    ]
+    expect(titles(sortLibrary(songs, 'recent'))).toEqual(['Dated', 'Alfa', 'Broken'])
   })
 })
 

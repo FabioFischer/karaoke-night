@@ -111,7 +111,9 @@ class Manifest(_Model):
         """added_at, or for a package without it the UTC day of created_at.
 
         Only the day: one analyze run gives a whole batch created_at seconds
-        apart in folder order, which would pass for an order of adding.
+        apart in folder order, which would pass for an order of adding. So
+        every package without added_at from one UTC day ties, whatever wrote
+        its created_at.
         """
         if self.added_at is not None:
             return self.added_at

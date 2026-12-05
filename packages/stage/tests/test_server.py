@@ -370,6 +370,7 @@ def test_adding_a_library_song_makes_a_ready_entry(stage) -> None:
             "thumbnail_url": None,
             "song_id": FIRST,
             "lyrics": "synced",
+            "added_at": "2026-11-04T00:00:00Z",
         },
     }
     state = stage.client.get("/api/state").json()
@@ -540,6 +541,7 @@ def test_search_wraps_the_stage_search(stage) -> None:
                 "thumbnail_url": None,
                 "song_id": None,
                 "lyrics": None,
+                "added_at": None,
             }
         ],
         "notice": "offline",
@@ -560,6 +562,13 @@ def test_library_lists_every_song(stage) -> None:
         (FIRST, "First Song", "synced"),
         (SECOND, "Second Song", "none"),
     ]
+
+
+def test_library_songs_carry_the_date_they_were_added(stage) -> None:
+    songs = stage.client.get("/api/library").json()["songs"]
+
+    # The placeholder packages hold only created_at: its UTC day stands in.
+    assert [song["added_at"] for song in songs] == ["2026-11-04T00:00:00Z"] * 2
 
 
 def test_the_lyrics_status_of_a_result_comes_from_the_checker(stage) -> None:

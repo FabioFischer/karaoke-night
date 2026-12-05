@@ -331,6 +331,22 @@ button:disabled {
   color: var(--accent);
 }
 
+.library {
+  display: grid;
+  gap: 1rem;
+}
+
+/* The library's orders side by side, the chosen one marked as the active tab is. */
+.library-orders {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.library-orders button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .search-form {
   display: flex;
   gap: 0.6rem;
@@ -627,8 +643,11 @@ button:disabled {
 
 /* Playing: the lyrics fill the screen */
 
+/* Clips the lyrics' padding where the bottom bar is tall: the count's
+   positioned frame would otherwise paint the overflow over the bar. */
 .playing {
   min-height: 0;
+  overflow: hidden;
 }
 
 .lyrics {

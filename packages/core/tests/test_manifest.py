@@ -169,6 +169,63 @@ def test_created_at_without_time_zone_is_rejected(created_at: Any) -> None:
         Manifest.model_validate(data)
 
 
+def test_added_at_is_optional_and_not_written_when_absent(tmp_path: Path) -> None:
+    out = tmp_path / "manifest.json"
+
+    manifest = Manifest.model_validate(manifest_data())
+    manifest.write(out)
+
+    assert manifest.added_at is None
+    assert "added_at" not in json.loads(out.read_text(encoding="utf-8"))
+
+
+def test_added_at_is_stored_in_utc_with_whole_seconds(tmp_path: Path) -> None:
+    data = manifest_data()
+    data["added_at"] = "2026-11-04T22:00:00.75+02:00"
+    out = tmp_path / "manifest.json"
+
+    manifest = Manifest.model_validate_json(json.dumps(data))
+    manifest.write(out)
+
+    assert manifest.added_at == datetime(2026, 11, 4, 20, 0, 0, tzinfo=UTC)
+    written = json.loads(out.read_text(encoding="utf-8"))
+    assert written["added_at"] == "2026-11-04T20:00:00Z"
+    assert list(written)[-2:] == ["created_at", "added_at"]
+    assert Manifest.load(out) == manifest
+
+
+def test_the_date_added_is_added_at_to_the_second() -> None:
+    data = manifest_data()
+    data["added_at"] = "2026-10-01T18:30:15Z"
+
+    added = Manifest.model_validate(data).added_date()
+
+    assert added == datetime(2026, 10, 1, 18, 30, 15, tzinfo=UTC)
+
+
+def test_without_added_at_the_date_added_is_the_utc_day_of_created_at() -> None:
+    data = manifest_data()
+    # 02:30 UTC of the 29th, though still the 28th where it was written.
+    data["created_at"] = "2026-11-28T23:30:00-03:00"
+
+    added = Manifest.model_validate(data).added_date()
+
+    assert added == datetime(2026, 11, 29, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    "added_at",
+    ["2026-11-04T20:00:00", datetime(2026, 11, 4, 20, 0, 0), "not a date"],
+    ids=["json", "python", "not a date"],
+)
+def test_added_at_without_time_zone_or_invalid_is_rejected(added_at: Any) -> None:
+    data = manifest_data()
+    data["added_at"] = added_at
+
+    with pytest.raises(ValidationError):
+        Manifest.model_validate(data)
+
+
 @pytest.mark.parametrize("schema_kwarg", ["schema_version", "schema"])
 def test_manifest_can_be_built_by_field_name_or_alias(
     schema_kwarg: str, tmp_path: Path

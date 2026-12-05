@@ -145,6 +145,8 @@ class LocalLibrary:
         source: dict | None = None,
         duration_s: float = 245.3,
         lyrics: dict | None = None,
+        created_at: str = CREATED_AT,
+        added_at: str | None = None,
     ) -> str:
         """lyrics is the manifest's lyrics field; its file is not written."""
         package = self.path / song_id
@@ -160,10 +162,12 @@ class LocalLibrary:
             "gain_db": -2.5,
             "stems": {},
             "models": {"vocals": "a", "karaoke": "b", "instrumental": "c"},
-            "created_at": CREATED_AT,
+            "created_at": created_at,
         }
         if lyrics is not None:
             manifest["lyrics"] = lyrics
+        if added_at is not None:
+            manifest["added_at"] = added_at
         (package / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
         return song_id
 

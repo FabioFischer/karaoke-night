@@ -99,10 +99,25 @@ class Manifest(_Model):
     melody: Melody | None = None
     models: Models
     created_at: UtcSeconds
+    # When the song entered the library. created_at changes on every analyze,
+    # so it cannot tell; absent in a package processed before this field.
+    added_at: UtcSeconds | None = None
 
     @classmethod
     def load(cls, path: Path) -> Self:
         return cls.model_validate_json(path.read_bytes())
+
+    def added_date(self) -> datetime:
+        """added_at, or for a package without it the UTC day of created_at.
+
+        Only the day: one analyze run gives a whole batch created_at seconds
+        apart in folder order, which would pass for an order of adding. So
+        every package without added_at from one UTC day ties, whatever wrote
+        its created_at.
+        """
+        if self.added_at is not None:
+            return self.added_at
+        return self.created_at.replace(hour=0, minute=0, second=0)
 
     def write(self, path: Path) -> None:
         """Write in the format the S2 spike wrote: indent 2, trailing newline, utf-8, LF."""

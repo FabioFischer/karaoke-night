@@ -32,9 +32,10 @@ Client = Callable[[str], list[dict]]
 class Result:
     """What POST /jobs of the Studio needs and what the search list shows.
 
-    song_id and lyrics, from the manifest, are set when the song is in the
-    library. A result not in the library gets its lyrics status from LRCLIB
-    apart (stage.lyrics_check).
+    song_id, lyrics and added_at, from the manifest, are set when the song is
+    in the library. A result not in the library gets its lyrics status from
+    LRCLIB apart (stage.lyrics_check). added_at is Manifest.added_date,
+    written as the manifest writes its dates, YYYY-MM-DDTHH:MM:SSZ.
     """
 
     title: str
@@ -46,6 +47,7 @@ class Result:
     thumbnail_url: str | None = None
     song_id: str | None = None
     lyrics: LyricsStatus | None = None
+    added_at: str | None = None
 
 
 @dataclass(frozen=True)
@@ -162,6 +164,7 @@ def from_library(song_id: str, song: lib.Song) -> Result:
         duration_s=manifest.duration_s,
         song_id=song_id,
         lyrics=_lyrics_status(manifest),
+        added_at=manifest.added_date().strftime("%Y-%m-%dT%H:%M:%SZ"),
     )
 
 

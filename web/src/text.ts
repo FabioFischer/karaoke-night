@@ -51,8 +51,6 @@ export const text = {
   setup: {
     title: 'Preparar a música',
     backHome: 'Voltar ao início',
-    noSong: 'Nenhuma música na fila.',
-    pickSong: 'Escolher uma música',
     stems: 'Instrumentos e vozes',
     stemsHint: 'Toque para ligar ou desligar.',
     stemsLater: 'Os instrumentos aparecem quando a música estiver pronta.',

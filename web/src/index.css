@@ -512,13 +512,6 @@ button:disabled {
   color: var(--accent);
 }
 
-.setup-empty {
-  display: grid;
-  justify-items: start;
-  gap: 1rem;
-  font-size: 1.4rem;
-}
-
 .readiness {
   display: grid;
   gap: 0.4rem;

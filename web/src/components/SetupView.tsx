@@ -121,7 +121,7 @@ export function SetupView({ state, entry }: { state: StageState; entry: Entry })
           </div>
         )}
       </main>
-      <PlaylistBar state={state} canSkip />
+      <PlaylistBar state={state} />
     </div>
   )
 }

@@ -9,9 +9,11 @@ import { text } from '../text'
 export function StageScreen({ state }: { state: StageState }) {
   if (state.session.state === 'playing') return <PlayingView state={state} />
   if (state.session.state === 'setup') {
-    // In the setup the song of the session is the first entry, so none means an empty playlist.
+    if (state.playlist.length === 0) return <Navigate to="/karaoke" replace />
+    // The Stage reads the session and the playlist apart, so a skip or a
+    // removal in between leaves an answer whose song is not in its playlist.
     const entry = currentEntry(state)
-    if (entry === null) return <Navigate to="/karaoke" replace />
+    if (entry === null) return <p className="loading">{text.loading}</p>
     // Keyed by the entry, so the errors of a song never show on the next one.
     return <SetupView key={entry.id} state={state} entry={entry} />
   }

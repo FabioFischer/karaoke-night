@@ -1,15 +1,17 @@
 import logging
+import math
 import shutil
 import time
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from stage.lyrics_check import LyricsChecker
 from stage.player import ListenerSilent
 from stage.playlist import Playlist
 from stage.search import OFFLINE_NOTICE, Found, Result
-from stage.server import create_app
+from stage.server import AddRequest, LyricsRequest, create_app
 from stage.session import Session
 
 FIRST = "first-song--artist-name--a1b2c3"
@@ -734,3 +736,142 @@ def test_a_path_outside_the_api_without_a_web_answers_the_error_shape(stage) -> 
         "error": "not_found",
         "detail": "GET /karaoke: Not Found",
     }
+
+
+def new_song(**fields: object) -> dict:
+    song = {
+        "title": "New Song",
+        "artist": "Artist Name",
+        "origin": "ytmusic",
+        "video_id": "YYYYYYYYYYY",
+    }
+    song.update(fields)
+    return song
+
+
+@pytest.mark.parametrize("field", ["title", "artist", "album"])
+def test_playlist_add_accepts_500_characters_unchanged(stage, field: str) -> None:
+    value = "x" * 499 + " "
+
+    response = stage.client.post("/api/playlist", json=new_song(**{field: value}))
+
+    assert response.status_code == 201
+    assert response.json()["song"][field] == value
+
+
+@pytest.mark.parametrize("field", ["title", "artist", "album"])
+def test_playlist_add_rejects_501_characters(stage, field: str) -> None:
+    response = stage.client.post("/api/playlist", json=new_song(**{field: "x" * 501}))
+
+    assert (response.status_code, response.json()["error"]) == (422, "invalid_request")
+    assert stage.client.get("/api/state").json()["playlist"] == []
+
+
+@pytest.mark.parametrize("duration_s", [0, -5])
+def test_playlist_add_rejects_a_duration_that_is_not_positive(
+    stage, duration_s: float
+) -> None:
+    response = stage.client.post("/api/playlist", json=new_song(duration_s=duration_s))
+
+    assert (response.status_code, response.json()["error"]) == (422, "invalid_request")
+    assert stage.client.get("/api/state").json()["playlist"] == []
+
+
+@pytest.mark.parametrize(
+    ("duration_s", "video_id"), [(None, "YYYYYYYYYYY"), (1.5, "ZZZZZZZZZZZ")]
+)
+def test_playlist_add_keeps_a_missing_or_positive_duration(
+    stage, duration_s: float | None, video_id: str
+) -> None:
+    response = stage.client.post(
+        "/api/playlist", json=new_song(duration_s=duration_s, video_id=video_id)
+    )
+
+    assert response.status_code == 201
+    assert response.json()["song"]["duration_s"] == duration_s
+
+
+@pytest.mark.parametrize(
+    "duration_s",
+    [math.inf, math.nan],
+    ids=["inf", "nan"],
+)
+@pytest.mark.parametrize("model", [AddRequest, LyricsRequest])
+def test_request_models_reject_an_infinite_or_nan_duration(
+    model, duration_s: float
+) -> None:
+    with pytest.raises(ValidationError):
+        model.model_validate(
+            {"title": "New Song", "artist": "Artist Name", "duration_s": duration_s}
+            if model is LyricsRequest
+            else new_song(duration_s=duration_s)
+        )
+
+
+_LYRICS_PARAM = {"title": "track_name", "artist": "artist_name", "album": "album_name"}
+
+
+@pytest.mark.parametrize("field", ["title", "artist", "album"])
+def test_lyrics_status_accepts_500_characters_unchanged(stage, field: str) -> None:
+    value = "x" * 499 + " "
+    params = {"title": "New Song", "artist": "Artist Name", field: value}
+
+    response = stage.client.get("/api/lyrics/status", params=params)
+
+    assert response.status_code == 200
+    assert stage.lrclib.asked[0][1][_LYRICS_PARAM[field]] == value
+
+
+@pytest.mark.parametrize("field", ["title", "artist", "album"])
+def test_lyrics_status_rejects_501_characters(stage, field: str) -> None:
+    params = {"title": "New Song", "artist": "Artist Name", field: "x" * 501}
+
+    response = stage.client.get("/api/lyrics/status", params=params)
+
+    assert (response.status_code, response.json()["error"]) == (422, "invalid_request")
+    assert stage.lrclib.asked == []
+
+
+@pytest.mark.parametrize("duration_s", [0, -5])
+def test_lyrics_status_rejects_a_duration_that_is_not_positive(
+    stage, duration_s: float
+) -> None:
+    response = stage.client.get(
+        "/api/lyrics/status",
+        params={"title": "New Song", "artist": "Artist Name", "duration_s": duration_s},
+    )
+
+    assert (response.status_code, response.json()["error"]) == (422, "invalid_request")
+    assert stage.lrclib.asked == []
+
+
+def test_lyrics_status_accepts_a_positive_duration_and_a_missing_one(stage) -> None:
+    kept = stage.client.get(
+        "/api/lyrics/status",
+        params={"title": "New Song", "artist": "Artist Name", "duration_s": 1.5},
+    )
+    missing = stage.client.get(
+        "/api/lyrics/status", params={"title": "Other Song", "artist": "Artist Name"}
+    )
+
+    assert kept.status_code == 200
+    assert kept.json() == {"status": "none"}
+    assert stage.lrclib.asked[0][1]["duration"] == 2
+    assert missing.status_code == 200
+    assert "duration" not in stage.lrclib.asked[1][1]
+
+
+def test_search_accepts_500_characters_unchanged(stage) -> None:
+    query = "a" * 499 + " "
+
+    response = stage.client.get("/api/search", params={"q": query})
+
+    assert response.status_code == 200
+    assert stage.queries == [query]
+
+
+def test_search_rejects_501_characters(stage) -> None:
+    response = stage.client.get("/api/search", params={"q": "a" * 501})
+
+    assert (response.status_code, response.json()["error"]) == (422, "invalid_request")
+    assert stage.queries == []

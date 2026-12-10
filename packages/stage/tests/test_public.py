@@ -698,6 +698,66 @@ def test_an_add_of_a_library_song_answers_the_entry(reader, stage) -> None:
     assert stage.store.expiry["karaoke:answer:r1"] == 120
 
 
+def _online_song(**fields: object) -> dict:
+    song = {
+        "title": "New Song",
+        "artist": "Artist Name",
+        "origin": "ytmusic",
+        "video_id": "YYYYYYYYYYY",
+    }
+    song.update(fields)
+    return song
+
+
+@pytest.mark.parametrize("field", ["title", "artist", "album"])
+def test_a_public_add_accepts_500_characters_unchanged(
+    reader, stage, field: str
+) -> None:
+    value = "x" * 499 + " "
+    reader.send({"id": "r1", "op": "add", "song": _online_song(**{field: value})})
+
+    reader.run()
+
+    assert reader.answer("r1")["ok"] is True
+    (entry,) = stage.playlist.entries()
+    assert getattr(entry.song, field) == value
+
+
+@pytest.mark.parametrize("field", ["title", "artist", "album"])
+def test_a_public_add_rejects_501_characters(reader, stage, field: str) -> None:
+    reader.send({"id": "r1", "op": "add", "song": _online_song(**{field: "x" * 501})})
+
+    reader.run()
+
+    assert reader.answer("r1") == {"ok": False, "error": "invalid_request"}
+    assert stage.playlist.entries() == []
+
+
+@pytest.mark.parametrize("duration_s", [0, -5])
+def test_a_public_add_rejects_a_duration_that_is_not_positive(
+    reader, stage, duration_s: float
+) -> None:
+    reader.send({"id": "r1", "op": "add", "song": _online_song(duration_s=duration_s)})
+
+    reader.run()
+
+    assert reader.answer("r1") == {"ok": False, "error": "invalid_request"}
+    assert stage.playlist.entries() == []
+
+
+@pytest.mark.parametrize("duration_s", [None, 1.5])
+def test_a_public_add_keeps_a_missing_or_positive_duration(
+    reader, stage, duration_s: float | None
+) -> None:
+    reader.send({"id": "r1", "op": "add", "song": _online_song(duration_s=duration_s)})
+
+    reader.run()
+
+    assert reader.answer("r1")["ok"] is True
+    (entry,) = stage.playlist.entries()
+    assert entry.song.duration_s == duration_s
+
+
 def test_an_add_of_a_new_song_queues_it(reader, stage) -> None:
     song = {
         "title": "New Song",
@@ -822,6 +882,25 @@ def test_an_old_move_expires_unapplied(reader, stage) -> None:
     ]
 
 
+def test_a_public_search_accepts_500_characters_unchanged(reader) -> None:
+    query = "a" * 499 + " "
+    reader.send({"id": "r1", "op": "search", "q": query})
+
+    reader.run()
+
+    assert reader.queries == [query]
+    assert reader.answer("r1")["ok"] is True
+
+
+def test_a_public_search_rejects_501_characters(reader) -> None:
+    reader.send({"id": "r1", "op": "search", "q": "a" * 501})
+
+    reader.run()
+
+    assert reader.answer("r1") == {"ok": False, "error": "invalid_request"}
+    assert reader.queries == []
+
+
 def test_a_search_answers_the_results(reader) -> None:
     reader.found = Found(
         [Result(title="T", artist="A", origin="ytmusic", video_id="YYYYYYYYYYY")]
@@ -942,6 +1021,63 @@ def test_a_lyrics_request_of_10_songs_is_answered(reader) -> None:
     reader.run()
 
     assert reader.answer("r1") == {"ok": True, "statuses": ["none"] * 10}
+
+
+@pytest.mark.parametrize("field", ["title", "artist", "album"])
+def test_a_public_lyrics_request_accepts_500_characters(reader, field: str) -> None:
+    song = lookup_fields("New Song")
+    song[field] = "x" * 499 + " "
+    reader.send({"id": "r1", "op": "lyrics", "songs": [song]})
+
+    reader.run()
+
+    assert reader.answer("r1") == {"ok": True, "statuses": ["none"]}
+    if field == "title":
+        assert reader.lrclib.asked == ["x" * 499 + " "]
+
+
+@pytest.mark.parametrize("field", ["title", "artist", "album"])
+def test_a_public_lyrics_request_rejects_501_characters(reader, field: str) -> None:
+    song = lookup_fields("New Song")
+    song[field] = "x" * 501
+    reader.send({"id": "r1", "op": "lyrics", "songs": [song]})
+
+    reader.run()
+
+    assert reader.answer("r1") == {"ok": False, "error": "invalid_request"}
+    assert reader.lrclib.asked == []
+
+
+@pytest.mark.parametrize("duration_s", [0, -5])
+def test_a_public_lyrics_request_rejects_a_duration_that_is_not_positive(
+    reader, duration_s: float
+) -> None:
+    reader.send(
+        {
+            "id": "r1",
+            "op": "lyrics",
+            "songs": [lookup_fields("New Song", duration_s=duration_s)],
+        }
+    )
+
+    reader.run()
+
+    assert reader.answer("r1") == {"ok": False, "error": "invalid_request"}
+    assert reader.lrclib.asked == []
+
+
+def test_a_public_lyrics_request_accepts_a_positive_duration(reader) -> None:
+    reader.send(
+        {
+            "id": "r1",
+            "op": "lyrics",
+            "songs": [lookup_fields("New Song", duration_s=1.5)],
+        }
+    )
+
+    reader.run()
+
+    assert reader.answer("r1") == {"ok": True, "statuses": ["none"]}
 
 
 def test_a_lyrics_request_of_more_than_10_songs_is_invalid(reader) -> None:

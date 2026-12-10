@@ -3,9 +3,18 @@
 import re
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, AwareDatetime, BaseModel
+from pydantic import AfterValidator, AwareDatetime, BaseModel, Field
 
 from core.manifest import YouTubeMusicSource
+
+# Anti-abuse ceiling for free text a request carries: title, artist, album,
+# and the Stage search query, which imports this same number. The value is
+# kept as sent.
+REQUEST_TEXT_LIMIT = 500
+
+# Finite and greater than 0. gt=0 alone accepts infinity. None stays allowed
+# on the request field that uses this.
+PositiveDuration = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 """A YouTube video id, used with fullmatch. The `studio process` CLI checks the same."""
@@ -30,10 +39,10 @@ class JobRequest(BaseModel):
     """
 
     source: Annotated[YouTubeMusicSource, AfterValidator(_check_video_id)]
-    title: str
-    artist: str
-    album: str | None = None
-    duration_s: float | None = None
+    title: Annotated[str, Field(max_length=REQUEST_TEXT_LIMIT)]
+    artist: Annotated[str, Field(max_length=REQUEST_TEXT_LIMIT)]
+    album: Annotated[str, Field(max_length=REQUEST_TEXT_LIMIT)] | None = None
+    duration_s: PositiveDuration | None = None
 
 
 class JobCreated(BaseModel):

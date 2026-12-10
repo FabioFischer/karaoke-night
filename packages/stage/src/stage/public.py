@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
 
+from core.studio_api import REQUEST_TEXT_LIMIT
 from pydantic import ValidationError
 
 from stage import library as lib
@@ -359,9 +360,14 @@ class RequestReader:
             )
             self._answer(request_id, EXPIRED)
             return
-        if request.get("op") == "search" and isinstance(request.get("q"), str):
+        query = request.get("q")
+        if (
+            request.get("op") == "search"
+            and isinstance(query, str)
+            and len(query) <= REQUEST_TEXT_LIMIT
+        ):
             try:
-                self._searches.submit(self._search, request_id, request["q"])
+                self._searches.submit(self._search, request_id, query)
             except RuntimeError:
                 # stop() shut the pool while this cycle ran.
                 pass

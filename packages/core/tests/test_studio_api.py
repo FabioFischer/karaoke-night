@@ -185,7 +185,7 @@ def test_job_request_rejects_a_duration_that_is_not_positive_and_finite(
         JobRequest.model_validate(_job(duration_s=duration_s))
 
 
-@pytest.mark.parametrize("duration_s", [None, 1.5])
+@pytest.mark.parametrize("duration_s", [None, 1.5, 1, 0.5])
 def test_job_request_accepts_a_missing_or_positive_duration(
     duration_s: float | None,
 ) -> None:

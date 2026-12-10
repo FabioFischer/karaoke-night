@@ -745,7 +745,7 @@ def test_a_public_add_rejects_a_duration_that_is_not_positive(
     assert stage.playlist.entries() == []
 
 
-@pytest.mark.parametrize("duration_s", [None, 1.5])
+@pytest.mark.parametrize("duration_s", [None, 1.5, 1, 0.5])
 def test_a_public_add_keeps_a_missing_or_positive_duration(
     reader, stage, duration_s: float | None
 ) -> None:
@@ -1066,12 +1066,15 @@ def test_a_public_lyrics_request_rejects_a_duration_that_is_not_positive(
     assert reader.lrclib.asked == []
 
 
-def test_a_public_lyrics_request_accepts_a_positive_duration(reader) -> None:
+@pytest.mark.parametrize("duration_s", [1.5, 1, 0.5])
+def test_a_public_lyrics_request_accepts_a_positive_duration(
+    reader, duration_s: float
+) -> None:
     reader.send(
         {
             "id": "r1",
             "op": "lyrics",
-            "songs": [lookup_fields("New Song", duration_s=1.5)],
+            "songs": [lookup_fields("New Song", duration_s=duration_s)],
         }
     )
 

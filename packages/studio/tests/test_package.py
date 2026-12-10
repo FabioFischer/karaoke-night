@@ -59,12 +59,29 @@ def test_song_id_cuts_each_slug_to_60_characters() -> None:
     assert len(value) == 130
 
 
+def test_the_slug_is_taken_from_the_full_text_before_the_cut() -> None:
+    suffix = hashlib.sha256(b"XXXXXXXXXXX").hexdigest()[:6]
+
+    assert song_id("(" * 70 + "Song Name", "Artist", "XXXXXXXXXXX") == (
+        f"song-name--artist--{suffix}"
+    )
+
+
 def test_a_cut_that_lands_on_a_hyphen_drops_it() -> None:
     # 59 letters, a separator, then more: the 60th character of the slug is "-".
     suffix = hashlib.sha256(b"XXXXXXXXXXX").hexdigest()[:6]
 
     assert song_id("a" * 59 + " " + "b" * 20, "Artist", "XXXXXXXXXXX") == (
         f"{'a' * 59}--artist--{suffix}"
+    )
+
+
+def test_a_cut_that_lands_on_a_hyphen_drops_it_from_the_artist() -> None:
+    # 59 letters, a separator, then more: the 60th character of the slug is "-".
+    suffix = hashlib.sha256(b"XXXXXXXXXXX").hexdigest()[:6]
+
+    assert song_id("Title", "a" * 59 + " " + "b" * 20, "XXXXXXXXXXX") == (
+        f"title--{'a' * 59}--{suffix}"
     )
 
 

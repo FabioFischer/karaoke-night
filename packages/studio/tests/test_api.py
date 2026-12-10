@@ -239,7 +239,7 @@ def test_a_job_duration_that_is_not_positive_is_rejected(
     assert queue.run_ready() is False
 
 
-@pytest.mark.parametrize("duration_s", [None, 1.5])
+@pytest.mark.parametrize("duration_s", [None, 1.5, 1, 0.5])
 def test_a_job_accepts_a_missing_or_positive_duration(
     client: TestClient, duration_s: float | None
 ) -> None:

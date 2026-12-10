@@ -37,6 +37,46 @@ def test_different_sources_get_different_ids() -> None:
     assert song_id("A", "B", "video-one__") != song_id("A", "B", "video-two__")
 
 
+def test_song_id_of_a_short_title_is_unchanged_by_the_length_limit() -> None:
+    """A slug under 60 characters is the same id the library already stores."""
+    suffix = hashlib.sha256(b"video-one__").hexdigest()[:6]
+
+    assert song_id("A", "B", "video-one__") == f"a--b--{suffix}"
+
+
+def test_a_slug_of_60_characters_is_kept_whole() -> None:
+    suffix = hashlib.sha256(b"XXXXXXXXXXX").hexdigest()[:6]
+
+    assert song_id("a" * 60, "b", "XXXXXXXXXXX") == f"{'a' * 60}--b--{suffix}"
+
+
+def test_song_id_cuts_each_slug_to_60_characters() -> None:
+    title, artist = "a" * 300, "b" * 300
+    suffix = hashlib.sha256(b"XXXXXXXXXXX").hexdigest()[:6]
+    value = song_id(title, artist, "XXXXXXXXXXX")
+
+    assert value == f"{'a' * 60}--{'b' * 60}--{suffix}"
+    assert len(value) == 130
+
+
+def test_a_cut_that_lands_on_a_hyphen_drops_it() -> None:
+    # 59 letters, a separator, then more: the 60th character of the slug is "-".
+    suffix = hashlib.sha256(b"XXXXXXXXXXX").hexdigest()[:6]
+
+    assert song_id("a" * 59 + " " + "b" * 20, "Artist", "XXXXXXXXXXX") == (
+        f"{'a' * 59}--artist--{suffix}"
+    )
+
+
+def test_long_titles_stay_unique_by_the_source_suffix() -> None:
+    title, artist = "a" * 300, "b" * 300
+    one = song_id(title, artist, "video-one__")
+    two = song_id(title, artist, "video-two__")
+
+    assert one != two
+    assert one.rsplit("--", 1)[0] == two.rsplit("--", 1)[0]
+
+
 def test_slug_drops_accents_and_punctuation() -> None:
     assert slug("  Cancao, Acentuada! (Ao Vivo) ") == "cancao-acentuada-ao-vivo"
     assert slug("Ca\u00e7\u00e3o \u00d1") == "cacao-n"
@@ -68,6 +108,27 @@ def write_test_package(
         models=MODELS,
         melody=MELODY,
     )
+
+
+def test_a_long_title_stays_in_the_manifest_while_the_id_is_cut(
+    tmp_path: Path, mix, fake_separator
+) -> None:
+    title, artist = "T" * 300, "A" * 300
+    manifest = write_package(
+        tmp_path,
+        cascade(mix, fake_separator(), MODELS),
+        title=title,
+        artist=artist,
+        source=SOURCE,
+        gain_db=1.25,
+        lyrics=None,
+        models=MODELS,
+        melody=MELODY,
+    )
+
+    assert (manifest.title, manifest.artist) == (title, artist)
+    assert manifest.id == song_id(title, artist, SOURCE.video_id)
+    assert len(manifest.id) == 130
 
 
 def test_written_package_loads_and_every_sha256_matches(

@@ -21,6 +21,13 @@ from studio.separation import STEMS
 
 PIPELINE_VERSION = 3
 MELODY_FILE = "melody.json"
+# Each slug in a song id is cut here. A Windows path component holds 255
+# characters, and the longest sibling folder adds 19: `.<id>.<8>.deleting`
+# (studio/library.py and stage/library.py). `.<id>.<8>.tmp` in this file and
+# `.<id>.partial` in stage/library.py are shorter. 60, "--", 60, "--" and 6
+# hex digits is 130, inside that budget. The manifest keeps the full title
+# and artist. A package already stored keeps the id in its manifest.
+SLUG_PART_LIMIT = 60
 
 
 def slug(text: str) -> str:
@@ -35,9 +42,13 @@ def song_id(title: str, artist: str, source_key: str) -> str:
     """The section 5.2 shape: song-title--artist-name--a1b2c3.
 
     The suffix hashes source_key: the video_id, or the file's sha256.
+    Each slug is cut to SLUG_PART_LIMIT characters, and a trailing hyphen
+    the cut left is dropped, so the id is at most 130 characters.
     """
     suffix = hashlib.sha256(source_key.encode("utf-8")).hexdigest()[:6]
-    return f"{slug(title)}--{slug(artist)}--{suffix}"
+    title_slug = slug(title)[:SLUG_PART_LIMIT].rstrip("-")
+    artist_slug = slug(artist)[:SLUG_PART_LIMIT].rstrip("-")
+    return f"{title_slug}--{artist_slug}--{suffix}"
 
 
 def sha256_file(path: Path) -> str:

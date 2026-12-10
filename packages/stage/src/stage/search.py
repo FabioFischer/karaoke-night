@@ -200,7 +200,15 @@ def _from_ytdlp(video: dict) -> Result:
 
 
 def _seconds(value: float | None) -> float | None:
-    return None if value is None else float(value)
+    """Seconds from a search hit. 0 and anything that is not positive are absent.
+
+    YouTube Music reports a missing length as 0:00, which becomes 0. A 0 would
+    fail the add and, on the phone, the whole lyrics batch.
+    """
+    if value is None:
+        return None
+    seconds = float(value)
+    return seconds if seconds > 0 else None
 
 
 def _largest(thumbnails: list[dict] | None) -> str | None:

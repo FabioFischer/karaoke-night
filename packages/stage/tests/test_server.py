@@ -2,6 +2,7 @@ import logging
 import math
 import shutil
 import time
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,7 @@ from stage.lyrics_check import LyricsChecker
 from stage.player import ListenerSilent
 from stage.playlist import Playlist
 from stage.search import OFFLINE_NOTICE, Found, Result
+from stage.search import find as search_find
 from stage.server import AddRequest, LyricsRequest, create_app
 from stage.session import Session
 
@@ -778,7 +780,13 @@ def test_playlist_add_rejects_a_duration_that_is_not_positive(
 
 
 @pytest.mark.parametrize(
-    ("duration_s", "video_id"), [(None, "YYYYYYYYYYY"), (1.5, "ZZZZZZZZZZZ")]
+    ("duration_s", "video_id"),
+    [
+        (None, "YYYYYYYYYYY"),
+        (1.5, "ZZZZZZZZZZZ"),
+        (1, "AAAAAAAAAAA"),
+        (0.5, "BBBBBBBBBBB"),
+    ],
 )
 def test_playlist_add_keeps_a_missing_or_positive_duration(
     stage, duration_s: float | None, video_id: str
@@ -845,20 +853,54 @@ def test_lyrics_status_rejects_a_duration_that_is_not_positive(
     assert stage.lrclib.asked == []
 
 
-def test_lyrics_status_accepts_a_positive_duration_and_a_missing_one(stage) -> None:
-    kept = stage.client.get(
+# round(0.5) is 0, and the lookup does not send a duration of 0.
+@pytest.mark.parametrize(("duration_s", "asked"), [(1.5, 2), (1, 1), (0.5, None)])
+def test_lyrics_status_accepts_a_positive_duration(
+    stage, duration_s: float, asked: int | None
+) -> None:
+    response = stage.client.get(
         "/api/lyrics/status",
-        params={"title": "New Song", "artist": "Artist Name", "duration_s": 1.5},
+        params={
+            "title": "New Song",
+            "artist": "Artist Name",
+            "duration_s": duration_s,
+        },
     )
-    missing = stage.client.get(
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "none"}
+    if asked is None:
+        assert "duration" not in stage.lrclib.asked[0][1]
+    else:
+        assert stage.lrclib.asked[0][1]["duration"] == asked
+
+
+def test_lyrics_status_accepts_a_missing_duration(stage) -> None:
+    response = stage.client.get(
         "/api/lyrics/status", params={"title": "Other Song", "artist": "Artist Name"}
     )
 
-    assert kept.status_code == 200
-    assert kept.json() == {"status": "none"}
-    assert stage.lrclib.asked[0][1]["duration"] == 2
-    assert missing.status_code == 200
-    assert "duration" not in stage.lrclib.asked[1][1]
+    assert response.status_code == 200
+    assert "duration" not in stage.lrclib.asked[0][1]
+
+
+def test_adding_a_search_result_whose_duration_is_zero(stage) -> None:
+    song = {
+        "title": "New Song",
+        "artists": [{"name": "Artist Name"}],
+        "videoId": "YYYYYYYYYYY",
+        "album": {"name": "Album Name"},
+        "duration_seconds": 0,
+        "thumbnails": [],
+    }
+    found = search_find("new", stage.library, lambda query: [song], lambda query: [])
+
+    response = stage.client.post("/api/playlist", json=asdict(found.results[0]))
+
+    assert found.results[0].duration_s is None
+    assert response.status_code == 201
+    assert response.json()["state"] == "queued"
+    assert response.json()["song"]["duration_s"] is None
 
 
 def test_search_accepts_500_characters_unchanged(stage) -> None:

@@ -357,6 +357,30 @@ def test_youtube_music_gives_at_most_10_results(local_library) -> None:
     ]
 
 
+@pytest.mark.parametrize("duration_seconds", [0, -3])
+def test_a_youtube_music_duration_that_is_not_positive_is_absent(
+    local_library, duration_seconds: float
+) -> None:
+    song = ytmusic_song("BBBBBBBBBBB", duration_seconds=duration_seconds)
+
+    [result] = find("song", local_library, ytmusic=answers([song])).results
+
+    assert result.duration_s is None
+
+
+@pytest.mark.parametrize("duration", [0, -3])
+def test_a_yt_dlp_duration_that_is_not_positive_is_absent(
+    local_library, duration: float
+) -> None:
+    video = ytdlp_video("EEEEEEEEEEE", duration=duration)
+
+    [result] = find(
+        "song", local_library, ytmusic=answers([]), ytdlp=answers([video])
+    ).results
+
+    assert result.duration_s is None
+
+
 def test_a_youtube_music_result_without_album_duration_or_thumbnails(
     local_library,
 ) -> None:

@@ -13,10 +13,11 @@ from pathlib import Path
 from typing import Annotated
 
 from core.manifest import Manifest
+from core.studio_api import REQUEST_TEXT_LIMIT, PositiveDuration
 from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
-from pydantic import BaseModel, StrictInt, ValidationError
+from pydantic import BaseModel, Field, StrictInt, ValidationError
 from starlette.exceptions import HTTPException
 
 from stage import library as lib
@@ -47,12 +48,12 @@ HTTP_CODES = {404: "not_found", 405: "method_not_allowed"}
 class AddRequest(BaseModel):
     """A search or library result, as GET /api/search and /api/library give it."""
 
-    title: str
-    artist: str
+    title: Annotated[str, Field(max_length=REQUEST_TEXT_LIMIT)]
+    artist: Annotated[str, Field(max_length=REQUEST_TEXT_LIMIT)]
     origin: Origin
     video_id: str | None = None
-    album: str | None = None
-    duration_s: float | None = None
+    album: Annotated[str, Field(max_length=REQUEST_TEXT_LIMIT)] | None = None
+    duration_s: PositiveDuration | None = None
     thumbnail_url: str | None = None
     song_id: str | None = None
 
@@ -60,10 +61,10 @@ class AddRequest(BaseModel):
 class LyricsRequest(BaseModel):
     """What the lyrics lookup of a search result uses."""
 
-    title: str
-    artist: str
-    album: str | None = None
-    duration_s: float | None = None
+    title: Annotated[str, Field(max_length=REQUEST_TEXT_LIMIT)]
+    artist: Annotated[str, Field(max_length=REQUEST_TEXT_LIMIT)]
+    album: Annotated[str, Field(max_length=REQUEST_TEXT_LIMIT)] | None = None
+    duration_s: PositiveDuration | None = None
 
     def query(self) -> LyricsQuery:
         return LyricsQuery(self.title, self.artist, self.album, self.duration_s)
@@ -187,7 +188,7 @@ def create_app(
         return state()
 
     @app.get("/api/search")
-    def search(q: str) -> dict:
+    def search(q: Annotated[str, Query(max_length=REQUEST_TEXT_LIMIT)]) -> dict:
         found = find(q)
         return {
             "results": [asdict(result) for result in found.results],

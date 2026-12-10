@@ -207,6 +207,47 @@ def test_job_title_and_album_reach_the_package_and_the_lyrics(
     assert lyrics_call[2]["duration"] == 245
 
 
+@pytest.mark.parametrize("field", ["title", "artist", "album"])
+def test_a_job_accepts_500_characters(client: TestClient, field: str) -> None:
+    response = client.post("/jobs", json=job_body(**{field: "x" * 499 + " "}))
+
+    assert response.status_code == 200
+    assert len(response.json()["song_id"]) <= 130
+
+
+@pytest.mark.parametrize("field", ["title", "artist", "album"])
+def test_a_job_rejects_501_characters(
+    client: TestClient, queue: JobQueue, field: str
+) -> None:
+    response = client.post("/jobs", json=job_body(**{field: "x" * 501}))
+
+    assert response.status_code == 422
+    assert "detail" in response.json()
+    assert "error" not in response.json()
+    assert queue.run_ready() is False
+
+
+@pytest.mark.parametrize("duration_s", [0, -5])
+def test_a_job_duration_that_is_not_positive_is_rejected(
+    client: TestClient, queue: JobQueue, duration_s: float
+) -> None:
+    response = client.post("/jobs", json=job_body(duration_s=duration_s))
+
+    assert response.status_code == 422
+    assert "detail" in response.json()
+    assert "error" not in response.json()
+    assert queue.run_ready() is False
+
+
+@pytest.mark.parametrize("duration_s", [None, 1.5, 1, 0.5])
+def test_a_job_accepts_a_missing_or_positive_duration(
+    client: TestClient, duration_s: float | None
+) -> None:
+    response = client.post("/jobs", json=job_body(duration_s=duration_s))
+
+    assert response.status_code == 200
+
+
 def test_file_source_is_rejected(client: TestClient, queue: JobQueue) -> None:
     body = job_body()
     body["source"] = {"type": "file", "sha256": "0" * 64}

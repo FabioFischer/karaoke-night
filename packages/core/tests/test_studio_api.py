@@ -1,3 +1,4 @@
+import math
 from datetime import UTC, datetime
 
 import pytest
@@ -134,6 +135,63 @@ def test_job_request_rejects_a_malformed_video_id(video_id: str) -> None:
                 "artist": "Artist Name",
             }
         )
+
+
+def _job(**extra: object) -> dict:
+    return {
+        "source": {"type": "youtube_music", "video_id": "XXXXXXXXXXX"},
+        "title": "Song Title",
+        "artist": "Artist Name",
+        **extra,
+    }
+
+
+@pytest.mark.parametrize("field", ["title", "artist", "album"])
+def test_job_request_accepts_500_characters_unchanged(field: str) -> None:
+    value = "x" * 499 + " "
+
+    request = JobRequest.model_validate(_job(**{field: value}))
+
+    assert getattr(request, field) == value
+
+
+@pytest.mark.parametrize("field", ["title", "artist", "album"])
+def test_job_request_rejects_501_characters(field: str) -> None:
+    with pytest.raises(ValidationError):
+        JobRequest.model_validate(_job(**{field: "x" * 501}))
+
+
+def test_job_request_keeps_surrounding_spaces() -> None:
+    request = JobRequest.model_validate(
+        _job(title="  Song Title  ", artist="  Artist Name  ", album="  Album Name  ")
+    )
+
+    assert (request.title, request.artist, request.album) == (
+        "  Song Title  ",
+        "  Artist Name  ",
+        "  Album Name  ",
+    )
+
+
+@pytest.mark.parametrize(
+    "duration_s",
+    [0, -5, math.inf, math.nan],
+    ids=["zero", "negative", "inf", "nan"],
+)
+def test_job_request_rejects_a_duration_that_is_not_positive_and_finite(
+    duration_s: float,
+) -> None:
+    with pytest.raises(ValidationError):
+        JobRequest.model_validate(_job(duration_s=duration_s))
+
+
+@pytest.mark.parametrize("duration_s", [None, 1.5, 1, 0.5])
+def test_job_request_accepts_a_missing_or_positive_duration(
+    duration_s: float | None,
+) -> None:
+    request = JobRequest.model_validate(_job(duration_s=duration_s))
+
+    assert request.duration_s == duration_s
 
 
 def test_manifest_source_keeps_any_video_id() -> None:

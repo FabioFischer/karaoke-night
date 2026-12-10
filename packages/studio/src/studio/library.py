@@ -13,7 +13,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
-from core.manifest import Manifest
+from core.manifest import Manifest, Source, YouTubeMusicSource
 from pydantic import ValidationError
 
 log = logging.getLogger(__name__)
@@ -106,13 +106,25 @@ def _remove_leftover(folder: Path) -> None:
         log.info("removed the leftover folder %s", folder.name)
 
 
+def find_by_source(library: Path, source: Source) -> Package | None:
+    """The package already made from this source, if the library has one.
+
+    A YouTube source matches video_id and a file source matches sha256.
+    The folder name is not consulted, so a package built before the song id
+    length cap is still the one on disk, and it stays where it is.
+    """
+    for package in scan(library).values():
+        if package.manifest.source == source:
+            return package
+    return None
+
+
 def find_video(library: Path, video_id: str) -> str | None:
     """The song id of a package made from video_id, if there is one."""
-    for package_id, package in scan(library).items():
-        source = package.manifest.source
-        if source.type == "youtube_music" and source.video_id == video_id:
-            return package_id
-    return None
+    package = find_by_source(
+        library, YouTubeMusicSource(type="youtube_music", video_id=video_id)
+    )
+    return None if package is None else package.manifest.id
 
 
 def move_to_trash(folder: Path) -> Path:

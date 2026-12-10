@@ -10,7 +10,7 @@ import soundfile as sf
 from core.manifest import FileSource, Manifest, YouTubeMusicSource
 from studio import cli
 from studio.audio import SAMPLE_RATE
-from studio.package import sha256_file, song_id
+from studio.package import sha256_file, slug, song_id
 
 VIDEO_ID = "XXXXXXXXXXX"
 INFO = {
@@ -234,19 +234,117 @@ def test_target_that_is_no_file_url_or_video_id_fails(
     assert "not a file, a YouTube URL or a video id" in capsys.readouterr().err
 
 
+def uncut_id(title: str, artist: str, source_key: str) -> str:
+    """The song id from before the 60 character slug cut."""
+    suffix = hashlib.sha256(source_key.encode()).hexdigest()[:6]
+    return f"{slug(title)}--{slug(artist)}--{suffix}"
+
+
+def place_package(
+    library: Path, package_id: str, source: dict, title: str, artist: str
+) -> Path:
+    folder = library / package_id
+    folder.mkdir(parents=True)
+    manifest = {
+        "schema": 1,
+        "pipeline_version": 1,
+        "id": package_id,
+        "title": title,
+        "artist": artist,
+        "duration_s": 200.0,
+        "source": source,
+        "gain_db": 0.0,
+        "stems": {},
+        "models": {"vocals": "a", "karaoke": "b", "instrumental": "c"},
+        "created_at": "2026-11-04T20:00:00Z",
+    }
+    (folder / "manifest.json").write_bytes(json.dumps(manifest).encode())
+    return folder
+
+
+def test_an_old_long_slug_youtube_package_is_already_processed(
+    tmp_path: Path, recorder: Recorder, capsys
+) -> None:
+    library = tmp_path / "library"
+    title, artist = "a" * 80, "b" * 80
+    package_id = uncut_id(title, artist, VIDEO_ID)
+    folder = place_package(
+        library,
+        package_id,
+        {"type": "youtube_music", "video_id": VIDEO_ID},
+        title,
+        artist,
+    )
+    raw = (folder / "manifest.json").read_bytes()
+
+    code = run(recorder, VIDEO_ID, "--library", str(library))
+
+    assert package_id != song_id("Song Title", "Artist Name", VIDEO_ID)
+    assert code == 0
+    assert capsys.readouterr().out == (
+        f"Already processed: {folder / 'manifest.json'}\n"
+    )
+    assert (folder / "manifest.json").read_bytes() == raw
+    assert [path.name for path in library.iterdir()] == [package_id]
+    assert recorder.calls == [("fetch_info", VIDEO_ID)]
+
+
+def test_an_old_long_slug_file_package_is_already_processed(
+    tmp_path: Path, recorder: Recorder, audio_file: Path, capsys
+) -> None:
+    library = tmp_path / "library"
+    title, artist = "a" * 80, "b" * 80
+    file_sha256 = hashlib.sha256(audio_file.read_bytes()).hexdigest()
+    package_id = uncut_id(title, artist, file_sha256)
+    folder = place_package(
+        library,
+        package_id,
+        {"type": "file", "sha256": file_sha256},
+        title,
+        artist,
+    )
+    raw = (folder / "manifest.json").read_bytes()
+
+    code = run(
+        recorder,
+        str(audio_file),
+        "--title",
+        title,
+        "--artist",
+        artist,
+        "--library",
+        str(library),
+    )
+
+    assert package_id != song_id(title, artist, file_sha256)
+    assert code == 0
+    assert capsys.readouterr().out == (
+        f"Already processed: {folder / 'manifest.json'}\n"
+    )
+    assert (folder / "manifest.json").read_bytes() == raw
+    assert [path.name for path in library.iterdir()] == [package_id]
+    assert recorder.calls == []
+
+
 def test_already_processed_song_is_left_untouched(
     tmp_path: Path, recorder: Recorder, capsys
 ) -> None:
-    package = tmp_path / song_id("Song Title", "Artist Name", VIDEO_ID)
-    package.mkdir()
-    (package / "manifest.json").write_text("existing", encoding="utf-8")
+    package_id = song_id("Song Title", "Artist Name", VIDEO_ID)
+    folder = place_package(
+        tmp_path,
+        package_id,
+        {"type": "youtube_music", "video_id": VIDEO_ID},
+        "Song Title",
+        "Artist Name",
+    )
+    raw = (folder / "manifest.json").read_bytes()
 
     code = run(recorder, VIDEO_ID, "--library", str(tmp_path))
 
     assert code == 0
-    assert capsys.readouterr().out.strip().endswith(str(package / "manifest.json"))
-    assert (package / "manifest.json").read_text(encoding="utf-8") == "existing"
-    assert [p.name for p in tmp_path.iterdir()] == [package.name]
+    assert capsys.readouterr().out.strip().endswith(str(folder / "manifest.json"))
+    assert (folder / "manifest.json").read_bytes() == raw
+    assert [path.name for path in tmp_path.iterdir()] == [package_id]
     assert recorder.calls == [("fetch_info", VIDEO_ID)]
 
 

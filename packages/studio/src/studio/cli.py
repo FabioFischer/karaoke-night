@@ -25,7 +25,7 @@ from studio.api import create_app
 from studio.audio import SAMPLE_RATE, fit_headroom, null_test
 from studio.download import source_metadata, video_id_from
 from studio.jobs import Build, JobQueue
-from studio.library import Busy, Package, remove_leftovers, scan
+from studio.library import Busy, Package, find_by_source, remove_leftovers, scan
 from studio.lyrics import lookup
 from studio.package import (
     PIPELINE_VERSION,
@@ -299,10 +299,9 @@ def process(args: argparse.Namespace, tools: Tools) -> int:
         artist = args.artist or meta["artist"]
         album, duration = meta["album"], meta["duration_s"]
 
-    package_id = song_id(title, artist, source_key(source))
-    existing = args.library / package_id / "manifest.json"
-    if existing.is_file():
-        print(f"Already processed: {existing}")
+    held = find_by_source(args.library, source)
+    if held is not None:
+        print(f"Already processed: {held.folder / 'manifest.json'}")
         return 0
 
     package = build_song(
